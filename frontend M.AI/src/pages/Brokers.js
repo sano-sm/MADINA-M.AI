@@ -121,7 +121,8 @@ function BrokerDetail({ detail, setDetail, reload, editable }) {
   const [savingPay, setSavingPay] = useState(false);
   const [brokerEdit, setBrokerEdit] = useState(null);
   const [brokers, setBrokers] = useState([]);
-  useEffect(() => { if (detail) api.get("/brokers").then(r=>setBrokers(r.data||[])).catch(()=>{}); }, [detail?.id]);
+  const detailId = detail?.id;
+  useEffect(() => { if (!detailId) return; let active = true; api.get("/brokers").then(r=>{if(active)setBrokers(r.data||[]);}).catch(()=>{}); return ()=>{active=false;}; }, [detailId]);
 
   if (!detail) return null;
   const a = detail.account;
