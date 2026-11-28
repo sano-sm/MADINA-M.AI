@@ -104,7 +104,9 @@ def invoice_pdf(doc):
                 top = paragraph(party.get("name"), x, top, 244, fs(13,17), True)-4
                 fields = ["address","phone","email"]
                 if key == "from":
-                    fields += ["tax_id","bank_details","bank_name","branch","branch_code","account_number","account_name"]
+                    fields += ["tax_id"]
+                    bank_fields = ["bank_name","branch","branch_code","account_number","account_name"]
+                    fields += bank_fields if all(party.get(f) for f in bank_fields) else (["bank_details"] if party.get("bank_details") else bank_fields)
                 for f in fields:
                     if party.get(f):
                         label = f.replace("_"," ").title()+": " if f not in ("address","email","phone") else ""
@@ -124,7 +126,7 @@ def invoice_pdf(doc):
             c.rect(margin,y-fs(20,27),w-2*margin,fs(20,27),fill=1,stroke=0)
             c.setFillColor(colors.white)
         c.setFont("Helvetica-Bold",fs(9,11))
-        for x, name in zip([40,109,278,407,461],["Date","Vehicle","Chassis number","Qty","Price excl. tax"]):
+        for x, name in zip([40,109,278,407,461],["Date","Item / Vehicle" if doc.get("kind") == "customer" else "Vehicle","Chassis / Engine" if doc.get("kind") == "customer" else "Chassis number","Qty","Price excl. tax"]):
             c.drawString(x,y-fs(14,18),name)
         return y-fs(20,27)
     rows = doc["rows"]
@@ -135,7 +137,7 @@ def invoice_pdf(doc):
             c.showPage()
             y = header(False)
         ends = [paragraph(row["date"],40,y-5,65,fs(9,11)),paragraph(row["name"],109,y-5,162,fs(9,13)),
-                paragraph(row["chassis"],278,y-5,122,fs(9,12)),paragraph("1",410,y-5,24,fs(9,12))]
+                paragraph(row["chassis"],278,y-5,122,fs(9,12)),paragraph(str(row.get("qty",1)),410,y-5,24,fs(9,12))]
         c.setFillColor(ink)
         c.setFont("Helvetica",fs(10,13))
         c.drawRightString(w-margin-4,y-fs(15,18),yen(value))
