@@ -3231,7 +3231,9 @@ async def export_csv(entity: str, request: Request):
 
 @api.get("/dashboard")
 async def dashboard(user: dict = Depends(require("dashboard.view"))):
-    active_start = await _operating_period_start()
+    # Before the first fiscal-year close there is no snapshot cutoff. The dashboard
+    # must use the full historical period rather than passing None to summarize().
+    active_start = await _operating_period_start() or "1900-01-01"
     # Use the same operating summary as Purchases and Sales, not the older
     # invoice-only P&L. Document archives and Container & TT are not inputs.
     period = await summarize(active_start, now_iso()[:10])
