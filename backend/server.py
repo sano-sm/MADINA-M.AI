@@ -4940,9 +4940,9 @@ async def paper_source(kind, pid, user):
     if not party:
         raise HTTPException(404, "Party not found")
     rows = []
-    def append(key, when, name, chassis, price):
+    def append(key, when, name, chassis, price, qty=1):
         rows.append({"key": key, "date": str(when or "")[:10], "name": name or "Vehicle",
-                     "chassis": chassis or "", "gross": price or 0})
+                     "chassis": chassis or "", "gross": price or 0, "qty": qty})
     if kind == "broker":
         async for v in sdb.broker_vehicles.find({"broker_id": pid}).sort("purchase_date", -1):
             append(v["id"], v.get("purchase_date"), v.get("vehicle_name"), v.get("chassis_number"), v.get("purchase_price"))
@@ -4950,17 +4950,36 @@ async def paper_source(kind, pid, user):
         seen = set()
         async for inv in sdb.invoices.find({"customer_id": pid}).sort("created_at", -1):
             for idx, line in enumerate(inv.get("items", [])):
-                if line.get("item_type") != "vehicle":
-                    continue
-                vid = line.get("ref_id")
-                v = (await sdb.vehicles.find_one({"id": vid}) or {}) if vid else {}
-                seen.add(vid)
+                typ = line.get("item_type")
+                rid = line.get("ref_id")
+                qty = line.get("quantity", line.get("qty", 1)) or 1
+                coll = {"vehicle": sdb.vehicles, "part": sdb.parts, "engine": sdb.tracked_parts, "half_cut": sdb.tracked_parts}.get(typ)
+                v = (await coll.find_one({"id": rid}) or {}) if coll is not None and rid else {}
+                if rid:
+                    seen.add((typ, rid))
+                label = {"engine":"Engine", "half_cut":"Half Cut", "part":"Parts"}.get(typ)
+                name = v.get("vehicle_name") if typ == "vehicle" else (v.get("name") or v.get("engine_code"))
+                name = name or line.get("description") or label or "Item"
+                if label:
+                    name = label + ": " + name
+                chassis = v.get("chassis_number") or v.get("source_chassis") or line.get("chassis_number") or ""
+                if typ == "engine" and v.get("engine_number"):
+                    chassis = " / ".join(filter(None, [chassis, v["engine_number"]]))
                 append(f'{inv["id"]}:{idx}', inv.get("sale_date") or inv.get("created_at"),
-                       v.get("vehicle_name") or line.get("description"), v.get("chassis_number"),
-                       line.get("unit_price"))
+                       name, chassis, (line.get("unit_price") or 0) * qty, qty)
         async for v in sdb.vehicles.find({"customer_id": pid, "status": {"$in":["sold_complete","sold"]}}):
-            if v["id"] not in seen:
+            if ("vehicle", v["id"]) not in seen:
                 append(v["id"], v.get("sale_date"), v.get("vehicle_name"), v.get("chassis_number"), v.get("sale_price"))
+        async for v in sdb.tracked_parts.find({"customer_id": pid, "invoice_id": {"$in":[None,""]}}):
+            if not v.get("sale_price") or any((t,v["id"]) in seen for t in ("engine","half_cut")):
+                continue
+            label = "Half Cut" if v.get("part_type") == "half_cut" else "Engine"
+            append("tracked:"+v["id"], v.get("sale_date"), label+": "+(v.get("name") or v.get("engine_code") or v.get("vehicle_name") or label),
+                   " / ".join(filter(None,[v.get("chassis_number"),v.get("engine_number")])), v.get("sale_price"))
+        async for v in sdb.part_sales.find({"customer_id": pid}):
+            label = {"engine":"Engine","half_cut":"Half Cut"}.get(v.get("category"),"Parts")
+            append("part-sale:"+v["id"], v.get("date"), label+": "+(v.get("part_name") or "Item"),
+                   v.get("chassis_number"), v.get("sale_price"))
     return party, rows
 
 
