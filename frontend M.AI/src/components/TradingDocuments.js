@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api, apiError } from "@/lib/api";
 import { useSettings } from "@/context/SettingsContext";
 import { Btn, Field, Input, Modal } from "@/components/kit";
@@ -87,8 +87,8 @@ export function OwnerDocuments({compact=false, invoiceKind="manual", externalAct
   useEffect(()=>{let active=true;api.get("/paper/archive",{params:{kind:invoiceKind}}).then(r=>{if(active)setArchiveCount(r.data.length);}).catch(()=>{});return()=>{active=false;};},[invoiceKind,mode]);
   useEffect(()=>{if(mode!=="archive")return;let current=true;const timer=setTimeout(()=>api.get("/paper/archive",{params:{q,kind:invoiceKind,sort:sortBy}}).then(r=>{if(current){setDocs(r.data);setSelected([]);}}).catch(failed),180);return()=>{current=false;clearTimeout(timer);};},[mode,q,invoiceKind,sortBy]);
   useEffect(()=>{const id=new URLSearchParams(window.location.search).get("record");if(id)readDocument(id).catch(failed);},[]);
-  function start(){requestId.current=crypto.randomUUID();if(invoiceKind==="custom"){setNextAutoNumber("");setAutoParts({loading_date:today(),engines:Array.from({length:60},()=>({number:"",price:""})),chassis:Array.from({length:12},()=>({number:"",price:""})),parts:Array.from({length:40},()=>({number:"",price:""}))});setMode("auto");return;}setSeller({name:""});setSellerSearch("");setSellerPicker(false);setRows([newRow()]);setMode("manual");}
-  useEffect(()=>{if(externalAction?.kind!==invoiceKind)return;if(externalAction.mode==="new")start();else if(externalAction.mode==="archive")setMode("archive");},[externalAction]);
+  const start=useCallback(()=>{requestId.current=crypto.randomUUID();if(invoiceKind==="custom"){setNextAutoNumber("");setAutoParts({loading_date:today(),engines:Array.from({length:60},()=>({number:"",price:""})),chassis:Array.from({length:12},()=>({number:"",price:""})),parts:Array.from({length:40},()=>({number:"",price:""}))});setMode("auto");return;}setSeller({name:""});setSellerSearch("");setSellerPicker(false);setRows([newRow()]);setMode("manual");},[invoiceKind]);
+  useEffect(()=>{if(externalAction?.kind!==invoiceKind)return;if(externalAction.mode==="new")start();else if(externalAction.mode==="archive")setMode("archive");},[externalAction,invoiceKind,start]);
   async function save(){
     if(lock.current)return;lock.current=true;setBusy(true);
     try{const {data}=await api.post("/paper",{kind:invoiceKind,request_id:requestId.current,seller,rows});await readDocument(data.id);setMode("");}catch(e){failed(e);}finally{lock.current=false;setBusy(false);}
