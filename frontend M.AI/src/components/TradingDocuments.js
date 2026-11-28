@@ -69,8 +69,8 @@ export function IssuePanel({kind,party,fullReport}) {
   return <><Btn variant="dark" onClick={open}>PDF / Invoice</Btn>
     <Modal open={rows!==null} onClose={()=>setRows(null)} title={party.name} wide>
       {rows && <>{kind==="customer" ? <Statement party={party} rows={rows}/> : <Btn variant="dark" onClick={fullReport}>Full account PDF · مکمل حساب</Btn>}
-        <label className="my-3 block"><input type="checkbox" checked={!!rows.length && rows.length===checked.length} onChange={e=>select(e.target.checked?rows.map(r=>r.key):[])} /> All vehicles</label>
-        <div className="max-h-80 overflow-auto">{rows.map(r=><label key={r.key} className="block border-b py-2"><input type="checkbox" checked={checked.includes(r.key)} onChange={e=>select(e.target.checked?[...checked,r.key]:checked.filter(k=>k!==r.key))}/> {r.date} · {r.name} · {r.chassis} · {money(r.gross)}</label>)}</div>
+        <label className="my-3 block"><input type="checkbox" checked={!!rows.length && rows.length===checked.length} onChange={e=>select(e.target.checked?rows.map(r=>r.key):[])} /> {kind==="customer"?"All items":"All vehicles"}</label>
+        <div className="max-h-80 overflow-auto">{rows.map(r=><label key={r.key} className="block border-b py-2"><input type="checkbox" checked={checked.includes(r.key)} onChange={e=>select(e.target.checked?[...checked,r.key]:checked.filter(k=>k!==r.key))}/> {r.date} · {r.name} · {r.chassis} · {r.qty>1?`Qty ${r.qty} · `:""}{money(r.gross)}</label>)}</div>
         <Btn disabled={busy||!checked.length} onClick={issue}>Create Invoice ({checked.length})</Btn></>}
     </Modal></>;
 }
