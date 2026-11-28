@@ -74,7 +74,12 @@ export default function Vehicles() {
   const [catalogChoices, setCatalogChoices] = useState([]);
   const [catalogHint, setCatalogHint] = useState("");
   const catalogRequest = useRef(0);
-  const lookupVehicle = async (raw, base) => {
+  const applyCatalogChoice = useCallback(r => {
+    setForm(prev => prev ? {...prev, make:(r.make || "").toUpperCase(), vehicle_name:(r.vehicle_name || "").toUpperCase(),
+      model:(r.model_code || "").toUpperCase(), engine_name:"", engine_code:/verify|unknown/i.test(r.engine_code || "")?"":(r.engine_code || "").toUpperCase()} : prev);
+    setCatalogChoices([]);
+  }, []);
+  const lookupVehicle = useCallback(async (raw, base) => {
     const request = ++catalogRequest.current;
     const value = String(raw || "").trim();
     if (value.length < 3) return;
@@ -91,12 +96,7 @@ export default function Vehicles() {
       if (unique.length===1) {applyCatalogChoice(unique[0]);setCatalogChoices([]);setCatalogHint("Model reference matched. Check before saving.");}
       else {setCatalogChoices(unique);setCatalogHint("Multiple model/engine matches — select the correct one.");}
     } catch {if(request !== catalogRequest.current) return; setCatalogHint("Catalog lookup unavailable; manual entry remains available.");}
-  };
-  const applyCatalogChoice = r => {
-    setForm(prev => prev ? {...prev, make:(r.make || "").toUpperCase(), vehicle_name:(r.vehicle_name || "").toUpperCase(),
-      model:(r.model_code || "").toUpperCase(), engine_name:"", engine_code:/verify|unknown/i.test(r.engine_code || "")?"":(r.engine_code || "").toUpperCase()} : prev);
-    setCatalogChoices([]);
-  };
+  }, [applyCatalogChoice]);
   const openAdd = () => {
     api.get("/broker-vehicles/pending").then((r) => setPendingBV(r.data)).catch(() => setPendingBV([]));
     const today = new Date();
@@ -116,7 +116,7 @@ export default function Vehicles() {
     setEntryYearState(n);
     localStorage.setItem("mtc_vehicle_entry_year", String(n));
   };
-  const pickPending = (id) => {
+  const pickPending = useCallback((id) => {
     if (!id) { setForm({ ...form, broker_vehicle_id: null }); return; }
     const bv = pendingBV.find((x) => x.id === id);
     if (!bv) return;
@@ -124,7 +124,7 @@ export default function Vehicles() {
       chassis_number: bv.chassis_number || form.chassis_number, purchase_price: bv.purchase_price || form.purchase_price,
       supplier: bv.broker_name || form.supplier, purchase_date: (bv.purchase_date || form.purchase_date || "").slice(0, 10),
       payment_method: "" });
-  };
+  }, [form, pendingBV]);
 
   const load = useCallback(() => {
     const request = ++listRequest.current;
@@ -173,7 +173,7 @@ export default function Vehicles() {
     };
     window.addEventListener("mai:voice-command", onVoice);
     return () => window.removeEventListener("mai:voice-command", onVoice);
-  }, [form]);
+  }, [form, lookupVehicle, pendingBV, pickPending]);
 
   const del = async (id) => { if (!window.confirm("Delete?")) return;
     await api.delete(`/vehicles/${id}`); toast.success("Deleted"); load(); };
@@ -200,7 +200,7 @@ export default function Vehicles() {
     loadPhotos(v.id);
   };
   const closePhotos = () => { setSelectedPhoto(null); setGallery(null); setPhotos([]); clearPhotoUrls(); };
-  const fetchPhoto = async (p, full = false) => {
+  const fetchPhoto = useCallback(async (p, full = false) => {
     if (!gallery) return;
     const key = `${p.id}-${full ? "full" : "thumb"}`;
     if (photoUrlsRef.current[key]) return;
@@ -210,11 +210,11 @@ export default function Vehicles() {
       photoUrlsRef.current[key] = url;
       setPhotoUrls({ ...photoUrlsRef.current });
     } catch (e) { toast.error(apiError(e)); }
-  };
+  }, [gallery]);
   useEffect(() => {
     if (!gallery) return;
     photos.forEach((p) => { if (!photoUrlsRef.current[`${p.id}-thumb`]) fetchPhoto(p); });
-  }, [gallery, photos]);
+  }, [gallery, photos, fetchPhoto]);
   const openLargePhoto = (p) => { setSelectedPhoto(p); fetchPhoto(p, true); };
 
   const compressPhoto = async (file, kind) => {
