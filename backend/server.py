@@ -3926,6 +3926,29 @@ async def monthly(month: str, user: dict = Depends(require("reports.view"))):
     return data
 
 
+class OpeningBalanceIn(BaseModel):
+    cash: float = Field(allow_inf_nan=False)
+    bank: float = Field(allow_inf_nan=False)
+    reason: str = Field(min_length=1, max_length=500)
+
+
+@api.put("/owner/opening-balance/{year}")
+async def edit_opening_balance(year: int, body: OpeningBalanceIn, user: dict = Depends(require("settings.manage"))):
+    if user.get("role") != "Owner":
+        raise HTTPException(status_code=403, detail="Owner only")
+    if year != int(now_iso()[:4]):
+        raise HTTPException(status_code=400, detail="Only current calendar year can be edited")
+    if await sdb.fiscal_snapshots.find_one({"fiscal_year_start": year}):
+        raise HTTPException(status_code=409, detail="Year is closed")
+    old = await sdb.fiscal_years.find_one({"fiscal_year_start": year}, {"_id": 0})
+    await sdb.fiscal_years.update_one({"fiscal_year_start": year},
+        {"$setOnInsert": {"id": new_id(), "fiscal_year_start": year, "closed": False},
+         "$set": {"opening_cash": round(body.cash, 2), "opening_bank": round(body.bank, 2),
+                  "opening_balance_reason": body.reason, "updated_at": now_iso()}}, upsert=True)
+    await audit(user, "update", "opening_balance", f"{year}: cash {(old or {}).get('opening_cash')} -> {body.cash}, bank {(old or {}).get('opening_bank')} -> {body.bank}; {body.reason}")
+    return {"ok": True}
+
+
 @api.get("/reports/yearly")
 async def yearly(year: str, month: Optional[str] = None, user: dict = Depends(require("reports.view"))):
     if month and month != "all":
@@ -3933,8 +3956,10 @@ async def yearly(year: str, month: Optional[str] = None, user: dict = Depends(re
     data = await summarize(f"{year}-01-01", f"{year}-12-31")
     data["previous_year_remaining_stock"] = await stock_value_asof(now_iso()[:10], purchased_to=f"{int(year)-1}-12-31")
     prior = await sdb.fiscal_snapshots.find_one({"fiscal_year_start": int(year)-1}, {"_id": 0, "funds": 1})
-    data["opening_cash"] = (prior or {}).get("funds", {}).get("cash")
-    data["opening_bank"] = (prior or {}).get("funds", {}).get("bank")
+    meta = await sdb.fiscal_years.find_one({"fiscal_year_start": int(year)}, {"_id": 0}) or {}
+    data["opening_cash"] = meta.get("opening_cash", (prior or {}).get("funds", {}).get("cash"))
+    data["opening_bank"] = meta.get("opening_bank", (prior or {}).get("funds", {}).get("bank"))
+    data["can_edit_opening"] = user.get("role") == "Owner" and int(year) == int(now_iso()[:4])
     return data
 
 
