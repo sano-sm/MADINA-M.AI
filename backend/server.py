@@ -1271,9 +1271,17 @@ async def funds_summary(entries=None) -> dict:
     if entries is None:
         entries = await sdb.fund_entries.find({"source_type": {"$nin": ["loan_entry", "scrap_allocation", "shokubai_allocation"]}}, {"_id": 0}).to_list(50000)
         entries.extend(await allocation_bank_receipts())
-    cash = 0.0
-    bank = 0.0
+    # Use the latest explicitly reconciled opening balance as the ledger baseline.
+    # Earlier movements are already represented in that balance.
+    baseline = await sdb.fiscal_years.find_one(
+        {"fiscal_year_start": {"$lte": int(now_iso()[:4])}, "opening_cash": {"$exists": True}, "opening_bank": {"$exists": True}},
+        {"_id": 0}, sort=[("fiscal_year_start", -1)])
+    cash = float((baseline or {}).get("opening_cash") or 0)
+    bank = float((baseline or {}).get("opening_bank") or 0)
+    cutoff = f"{baseline['fiscal_year_start']}-01-01" if baseline else None
     for e in entries:
+        if cutoff and str(e.get("date") or "")[:10] < cutoff:
+            continue
         sign = 1 if e.get("direction") == "in" else -1
         if e.get("method") == "cash":
             cash += sign * float(e.get("amount") or 0)
@@ -1300,6 +1308,7 @@ async def funds_summary(entries=None) -> dict:
     available = round(cash + bank, 2)
     return {
         "cash": cash, "bank": bank, "available": available,
+        "opening_cash": (baseline or {}).get("opening_cash"), "opening_bank": (baseline or {}).get("opening_bank"), "opening_date": cutoff,
         "receivable": receivable, "payable": payable,
         "net_position": round(available + receivable - payable, 2),
         "customer_receivable": customer_receivable,
