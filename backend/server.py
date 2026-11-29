@@ -3930,7 +3930,12 @@ async def monthly(month: str, user: dict = Depends(require("reports.view"))):
 async def yearly(year: str, month: Optional[str] = None, user: dict = Depends(require("reports.view"))):
     if month and month != "all":
         return await summarize(f"{year}-{month}-01", f"{year}-{month}-31")
-    return await summarize(f"{year}-01-01", f"{year}-12-31")
+    data = await summarize(f"{year}-01-01", f"{year}-12-31")
+    data["previous_year_remaining_stock"] = await stock_value_asof(now_iso()[:10], purchased_to=f"{int(year)-1}-12-31")
+    prior = await sdb.fiscal_snapshots.find_one({"fiscal_year_start": int(year)-1}, {"_id": 0, "funds": 1})
+    data["opening_cash"] = (prior or {}).get("funds", {}).get("cash")
+    data["opening_bank"] = (prior or {}).get("funds", {}).get("bank")
+    return data
 
 
 @api.get("/reports/today/pdf")
