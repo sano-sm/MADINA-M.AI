@@ -3024,12 +3024,17 @@ async def recovered_asof(v, asof):
     return rec
 
 
-async def stock_value_asof(asof):
+async def stock_value_asof(asof, purchased_from=None, purchased_to=None):
     """Point-in-time inventory value at COST (unsold only)."""
     hi = asof + "T23:59:59"
     total = 0.0
     vs = await sdb.vehicles.find({"$or": [{"purchase_date": {"$lte": hi}}, {"purchase_date": {"$in": [None, ""]}, "created_at": {"$lte": hi}}]}, {"_id": 0}).to_list(50000)
+    def in_purchase_period(date):
+        day = str(date or "")[:10]
+        return (not purchased_from or day >= purchased_from) and (not purchased_to or day <= purchased_to)
     for v in vs:
+        if not in_purchase_period(v.get("purchase_date") or v.get("created_at")):
+            continue
         pp = v.get("purchase_price", 0)
         if v.get("status") in ("sold", "sold_complete") and (v.get("sale_date") or "") <= hi:
             continue  # sold, not in stock
@@ -3038,6 +3043,8 @@ async def stock_value_asof(asof):
         else:
             total += pp  # still complete-in-stock as of asof
     for t in await sdb.tracked_parts.find({"source": "direct", "date": {"$lte": hi}}, {"_id": 0}).to_list(50000):
+        if not in_purchase_period(t.get("date")):
+            continue
         if t.get("status") == "sold" and (t.get("sale_date") or "") <= hi:
             continue
         total += t.get("purchase_price", 0)
@@ -3051,7 +3058,7 @@ async def stock_value_asof(asof):
                 later_sales[rid] = later_sales.get(rid, 0) + int(item.get("quantity") or 0)
     async for p in sdb.parts.find({"source_vehicle_id": {"$in": [None, ""]}}, {"_id": 0}):
         purchased = p.get("purchase_date") or p.get("created_at")
-        if purchased and purchased <= hi:
+        if purchased and purchased <= hi and in_purchase_period(purchased):
             qty = max(0, p.get("quantity", 0) + later_sales.get(p["id"], 0))
             total += p.get("unit_cost", 0) * qty
     return round(total, 2)
@@ -3914,7 +3921,9 @@ async def report_detail(start, end):
 
 @api.get("/reports/monthly")
 async def monthly(month: str, user: dict = Depends(require("reports.view"))):
-    return await summarize(month + "-01", month + "-31")
+    data = await summarize(month + "-01", month + "-31")
+    data["purchase_month_remaining_stock"] = await stock_value_asof(now_iso()[:10], month + "-01", month + "-31")
+    return data
 
 
 @api.get("/reports/yearly")
