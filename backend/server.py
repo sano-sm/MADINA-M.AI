@@ -4770,6 +4770,27 @@ async def owner_reopen_fiscal_year(fiscal_year_start: int, user: dict = Depends(
     return {"ok": True}
 
 
+@api.get("/owner/database-storage")
+async def owner_database_storage(user: dict = Depends(require("settings.manage"))):
+    if user.get("role") != "Owner":
+        raise HTTPException(status_code=403, detail="Owner only")
+    try:
+        stats = await db.command("dbStats", scale=1)
+    except Exception:
+        raise HTTPException(status_code=503, detail="Database storage statistics unavailable")
+    used = int(stats.get("storageSize", 0) + stats.get("indexSize", 0))
+    try:
+        limit = int(os.environ.get("MONGO_STORAGE_LIMIT_BYTES", "0"))
+    except ValueError:
+        limit = 0
+    return {"used_bytes": used, "data_bytes": int(stats.get("dataSize", 0)),
+            "index_bytes": int(stats.get("indexSize", 0)),
+            "limit_bytes": limit if limit > 0 else None,
+            "free_bytes": max(0, limit - used) if limit > 0 else None,
+            "percent": round(100 * used / limit, 2) if limit > 0 else None,
+            "scope": "database", "measurement": "allocated_storage_plus_indexes"}
+
+
 @api.get("/owner/fiscal-years/{fiscal_year_start}/snapshot")
 async def owner_fiscal_snapshot(fiscal_year_start: int, user: dict = Depends(require("settings.manage"))):
     snap = await sdb.fiscal_snapshots.find_one({"fiscal_year_start": fiscal_year_start}, {"_id": 0})
