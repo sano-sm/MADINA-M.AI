@@ -5147,6 +5147,7 @@ class AutoPartsLine(BaseModel):
 
 
 class AutoPartsRequest(BaseModel):
+    container_no: str = Field(default="", max_length=40)
     request_id: UUID
     loading_date: date
     engines: List[AutoPartsLine] = Field(default_factory=list, max_length=600)
@@ -5205,7 +5206,7 @@ async def issue_auto_parts_invoice(body: AutoPartsRequest, user: dict = Depends(
     year = datetime.now(timezone(timedelta(hours=9))).strftime("%y")
     doc = {"id": doc_id, "kind": "custom", "company_id": cid, "created_by": user["id"],
            "number": f"{cid}{year}-{seq:03d}", "date": datetime.now(timezone(timedelta(hours=9))).date().isoformat(),
-           "loading_date": body.loading_date.isoformat(), "from": settings, "to": settings,
+           "loading_date": body.loading_date.isoformat(), "container_no": body.container_no.strip().upper(), "from": settings, "to": settings,
            "party": settings["name"], "sections": sections, "created_at": now_iso()}
     doc["pdf"] = base64.b64encode(auto_parts_invoice_pdf(doc)).decode()
     await db.issued_documents.update_one({"_id": key}, {"$setOnInsert": doc}, upsert=True)
@@ -5214,7 +5215,7 @@ async def issue_auto_parts_invoice(body: AutoPartsRequest, user: dict = Depends(
 
 @api.get("/paper/auto-parts/{doc_id}/sheet")
 async def auto_parts_sheet(doc_id: str, user: dict = Depends(require("settings.manage"))):
-    doc = await sdb.issued_documents.find_one({"id": doc_id, "kind": "custom"}, {"_id": 0, "number": 1, "loading_date": 1, "sections": 1})
+    doc = await sdb.issued_documents.find_one({"id": doc_id, "kind": "custom"}, {"_id": 0, "number": 1, "loading_date": 1, "container_no": 1, "sections": 1})
     if not doc or not doc.get("sections"):
         raise HTTPException(404, "Editable invoice sheet not found")
     return doc
@@ -5227,9 +5228,9 @@ async def edit_auto_parts_invoice(doc_id: str, body: AutoPartsRequest, user: dic
         raise HTTPException(404, "Editable invoice sheet not found")
     sections = {name: [r.model_dump() for r in getattr(body, name)] for name in ("engines", "chassis", "parts")}
     validate_auto_parts_sections(sections)
-    updated = {**doc, "sections": sections, "loading_date": body.loading_date.isoformat()}
+    updated = {**doc, "sections": sections, "loading_date": body.loading_date.isoformat(), "container_no": body.container_no.strip().upper()}
     pdf = base64.b64encode(auto_parts_invoice_pdf(updated)).decode()
-    result = await sdb.issued_documents.update_one({"id": doc_id, "kind": "custom"}, {"$set": {"sections": sections, "loading_date": updated["loading_date"], "pdf": pdf, "updated_at": now_iso()}})
+    result = await sdb.issued_documents.update_one({"id": doc_id, "kind": "custom"}, {"$set": {"sections": sections, "loading_date": updated["loading_date"], "container_no": updated["container_no"], "pdf": pdf, "updated_at": now_iso()}})
     if not result.matched_count:
         raise HTTPException(404, "Invoice not found")
     await audit(user, "update", "issued_document", f"Edited invoice {doc['number']}")
@@ -5243,7 +5244,7 @@ async def archive_search(q: str = "", kind: str = "standard", sort: str = "date"
     cond = {"kind": {"$ne": "custom"}} if kind == "standard" else {"kind": kind}
     if q.strip():
         term = {"$regex": re.escape(q.strip()[:120]), "$options": "i"}
-        cond["$or"] = [{k: term} for k in ("number","party","rows.name","rows.chassis")]
+        cond["$or"] = [{k: term} for k in ("number","party","container_no","rows.name","rows.chassis")]
     return await sdb.issued_documents.find(cond, {"_id":0,"id":1,"number":1,"party":1,"party_id":1,"date":1}).sort([("number", -1)] if sort == "number" else [("date", -1), ("created_at", -1)]).to_list(None)
 
 
