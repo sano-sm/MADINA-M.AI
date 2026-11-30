@@ -105,7 +105,10 @@ function OwnerToolsContent() {
     {!openFolder && <div className="mb-6 grid w-full max-w-3xl grid-cols-3 gap-2 sm:gap-4">
       <OwnerDesktopFolder icon={FolderArchive} title="YEAR ARCHIVES" detail={`${years.length} years`} onClick={() => setOpenFolder("years")} />
       <OwnerDesktopFolder icon={DatabaseBackup} title="FULL BACKUP ZIP" detail="Backup files" onClick={() => setOpenFolder("backup")} small />
+      <OwnerDesktopFolder icon={DatabaseBackup} title="DATABASE STORAGE" detail="Usage & capacity" onClick={() => setOpenFolder("storage")} small />
     </div>}
+
+    {openFolder === "storage" && <DatabaseStorage onBack={()=>setOpenFolder(null)}/>}
 
     {openFolder === "years" && <section className="mb-5 rounded-xl border border-[#3a5066] bg-[#06111f] p-3 text-white shadow-xl sm:p-5">
       <button type="button" className="mb-4 flex items-center gap-1 text-sm text-slate-300" onClick={() => setOpenFolder(null)}><ChevronLeft size={16}/> Back</button>
@@ -269,4 +272,31 @@ function TestReset() {
       {step>0&&<button type="button" disabled={busy} onClick={clear} className="ml-2 p-2 underline">Cancel</button>}
     </div>}
   </div>;
+}
+
+function DatabaseStorage({onBack}) {
+  const [data,setData]=useState(null);
+  const [error,setError]=useState("");
+  const [busy,setBusy]=useState(false);
+  const load=useCallback(async()=>{
+    setBusy(true);setError("");
+    try {const r=await api.get("/owner/database-storage");setData(r.data);}
+    catch(e){setData(null);setError(apiError(e));}
+    finally{setBusy(false);}
+  },[]);
+  useEffect(()=>{load();},[load]);
+  const size=n=>n==null?"Not configured":n>=1073741824?(n/1073741824).toFixed(2)+" GiB":(n/1048576).toFixed(2)+" MiB";
+  const p=data?.percent;
+  return <section className="rounded-xl border border-border p-4 max-w-xl">
+    <button type="button" onClick={onBack} className="flex items-center gap-1 mb-4"><ChevronLeft size={16}/> Back</button>
+    <h2 className="text-xl font-bold flex items-center gap-2"><DatabaseBackup/> Database Storage</h2>
+    <p className="text-xs text-muted-foreground mb-4">Entire database, including both companies. Read-only allocated storage estimate.</p>
+    {busy&&<p>Loading storage…</p>}
+    {error&&<p role="alert" className="text-red-500">{error}</p>}
+    {data&&<div className="space-y-3">
+      {[[ "Used Storage",data.used_bytes],["Total Limit",data.limit_bytes],["Free Storage",data.free_bytes],["Data Size",data.data_bytes],["Index Size",data.index_bytes]].map(([label,n])=><div key={label} className="flex justify-between gap-2 border-b border-border pb-2"><span>{label}</span><strong>{size(n)}</strong></div>)}
+      {p!=null?<><div className="flex justify-between"><strong>Usage</strong><strong>{p}%</strong></div><div className="h-3 rounded-full bg-slate-500/30 overflow-hidden"><div className={p>=90?"h-full bg-red-500":p>=80?"h-full bg-amber-500":"h-full bg-emerald-500"} style={{width:Math.max(0,Math.min(100,p))+"%"}}/></div>{p>=80&&<p role="alert" className={p>=90?"text-red-500":"text-amber-500"}>{p>=90?"Critical: increase storage capacity.":"Warning: storage usage above 80%."}</p>}</>:<p className="text-amber-500 text-sm">Limit not configured. Set the verified provider capacity before relying on percentage warnings.</p>}
+    </div>}
+    <button type="button" disabled={busy} onClick={load} className="mt-4 rounded-lg border border-border px-4 py-2">Refresh</button>
+  </section>;
 }
