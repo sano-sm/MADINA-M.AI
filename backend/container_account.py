@@ -3,6 +3,9 @@ These collections deliberately do not read/write Container Invoice, TT, BL,
 customers, dashboard, or any other financial ledger. Shared MTC/TSK overview.
 """
 import math
+from calendar import monthrange
+from datetime import date, timedelta
+from zoneinfo import ZoneInfo
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -97,6 +100,25 @@ def mount_container_account_routes(api, database, require):
             "balance_amount": abs(difference),
             "is_overpaid": difference < 0,
         }
+
+    @api.get("/container-account/surrender-warnings")
+    async def surrender_warnings(user: dict = Depends(require("finance.view"))):
+        today = datetime.now(ZoneInfo("Asia/Tokyo")).date()
+        warnings = []
+        async for row in entries.find({}, {"_id": 0, "id": 1, "sheet_id": 1, "container_no": 1, "company": 1, "destination": 1, "date": 1, "surrender_date": 1}):
+            if not row.get("container_no") or str(row.get("surrender_date") or "").strip():
+                continue
+            try:
+                loaded = date.fromisoformat(str(row.get("date") or "")[:10])
+            except ValueError:
+                continue
+            year = loaded.year + (loaded.month == 12)
+            month = loaded.month % 12 + 1
+            anniversary = date(year, month, min(loaded.day, monthrange(year, month)[1]))
+            if today > anniversary:
+                warnings.append({**row, "warning_date": (anniversary + timedelta(days=1)).isoformat(), "days_overdue": (today-anniversary).days})
+        warnings.sort(key=lambda row: (row["date"], row["container_no"]))
+        return {"count": len(warnings), "rows": warnings, "as_of": today.isoformat()}
 
     @api.get("/container-account")
     async def account_overview(user: dict = Depends(require("finance.view"))):
