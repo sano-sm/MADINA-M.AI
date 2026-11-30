@@ -174,8 +174,10 @@ def auto_parts_invoice_pdf(doc):
     def header(title, first=False):
         c.setFillColor(GREEN)
         c.setFont("Helvetica-Bold", 16)
-        c.drawString(margin, h-36, "MADINA TRADING")
         company = doc.get("to") or {}
+        name = str(company.get("name") or "MADINA TRADING")
+        c.setFont("Helvetica-Bold", min(16, 16 * 300 / max(300, c.stringWidth(name, "Helvetica-Bold", 16))))
+        c.drawString(margin, h-36, name)
         style = ParagraphStyle("auto_parts_header", fontName="Helvetica", fontSize=8, leading=10, textColor=GREEN)
         p = Paragraph(printable_markup(company.get("address") or ""), style)
         _, ph = p.wrap(300, 60)
