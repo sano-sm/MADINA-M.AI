@@ -94,7 +94,7 @@ export function OwnerDocuments({compact=false, invoiceKind="manual", externalAct
       const existing=localStorage.getItem(draftKey);
       if(existing){toast.error("Finish the current invoice draft before editing another invoice.");return;}
       const {data}=await api.get("/paper/auto-parts/"+encodeURIComponent(id)+"/sheet");
-      const value={loading_date:data.loading_date,container_no:data.container_no||"",...data.sections};
+      const value={loading_date:data.loading_date,container_no:data.container_no||"",company_name:data.to?.name,company_address:data.to?.address,...data.sections};
       requestId.current=crypto.randomUUID();setEditId(id);setNextAutoNumber(data.number);setAutoParts(value);
       storeDraft(value,id,data.number,requestId.current);setMode("auto");
     }catch(e){failed(e);}
@@ -117,7 +117,7 @@ export function OwnerDocuments({compact=false, invoiceKind="manual", externalAct
     try {
       const sections={};
       for(const type of ["engines","chassis","parts"])sections[type]=autoParts[type].map(r=>({number:r.number.trim(),price:r.price===""?null:Number(r.price)}));
-      const payload={request_id:requestId.current,loading_date:autoParts.loading_date,container_no:autoParts.container_no||"",...sections};
+      const payload={request_id:requestId.current,loading_date:autoParts.loading_date,container_no:autoParts.container_no||"",company_name:autoParts.company_name??settings?.name,company_address:autoParts.company_address??settings?.address,...sections};
       const {data}=editId?await api.put("/paper/auto-parts/"+encodeURIComponent(editId),payload):await api.post("/paper/auto-parts",payload);
       localStorage.removeItem(draftKey);setMode("");setAutoParts(null);setEditId("");await readDocument(data.id);
     } catch(e){failed(e);} finally{lock.current=false;setBusy(false);}
@@ -209,7 +209,7 @@ function AutoPartsEditor({value,onChange,company,invoiceNumber,busy,onSave}) {
   }
   return <div dir="ltr" className="text-left">
     <div className="relative flex flex-wrap items-start justify-between gap-3 border-b border-[var(--gold)]/50 pb-3">
-      <div><h2 className="font-head text-lg font-bold text-white">{company?.name||"MADINA TRADING"}</h2><p className="max-w-xs whitespace-pre-line text-xs text-muted-foreground">{company?.address||"Company address from Settings"}</p></div>
+      <div className="w-full max-w-xs space-y-2"><label className="block text-xs text-white">Company Name<input maxLength={160} className="mt-1 block w-full rounded border border-border bg-background p-2 font-bold text-white" value={value.company_name??company?.name??"MADINA TRADING"} onChange={e=>onChange({...value,company_name:e.target.value})}/></label><label className="block text-xs text-white">Company Address<textarea maxLength={500} rows={2} className="mt-1 block w-full rounded border border-border bg-background p-2 text-white" value={value.company_address??company?.address??""} onChange={e=>onChange({...value,company_address:e.target.value})}/></label></div>
       <div className="flex flex-col items-end gap-2"><label className="text-xs text-white">Container No. <input type="text" maxLength={40} className="mt-1 block rounded border border-border bg-background p-2 text-white" placeholder="Container number" value={value.container_no||""} onChange={e=>onChange({...value,container_no:e.target.value.toUpperCase()})}/></label><label className="text-xs text-white">Loading Date <input type="date" className="mt-1 block rounded border border-border bg-background p-2 text-white" value={value.loading_date} onChange={e=>onChange({...value,loading_date:e.target.value})}/></label></div>
       <div className="absolute right-0 top-0 -translate-y-full pb-1 text-right text-[10px] leading-tight text-muted-foreground">Invoice No. <span className="font-head text-xs font-semibold text-white">{invoiceNumber||"Assigned on save"}</span></div>
     </div>
