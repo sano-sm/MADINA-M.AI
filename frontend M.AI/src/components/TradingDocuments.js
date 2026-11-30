@@ -169,6 +169,11 @@ export function Restore(){
 }
 
 function AutoPartsEditor({value,onChange,company,invoiceNumber,busy,onSave}) {
+  const [focusedNumber,setFocusedNumber]=useState("");
+  const normalizeNumber=n=>String(n||"").trim().toUpperCase().replace(/[\s-]/g,"");
+  const duplicates=(type,index)=>{const n=normalizeNumber(value[type][index]?.number);return n?value[type].map((r,i)=>({number:r.number,i})).filter(r=>r.i!==index&&normalizeNumber(r.number)===n):[];};
+  const hasDuplicates=["engines","chassis"].some(type=>value[type].some((r,i)=>duplicates(type,i).length));
+  const nextCell=(e,type,idx,field)=>{if(e.key!=="Enter"||e.nativeEvent.isComposing)return;e.preventDefault();if(field==="number"&&type!=="parts"&&duplicates(type,idx).length){toast.error("Duplicate number — correct it before continuing");return;}const next=document.getElementById("auto-"+type+"-"+field+"-"+(idx+1));next?.focus();};
   const setLine=(type,index,key,val)=>onChange({...value,[type]:value[type].map((r,i)=>i===index?{...r,[key]:val}:r)});
   const sum=["engines","chassis","parts"].reduce((n,type)=>n+value[type].reduce((a,r)=>a+Number(r.price||0),0),0);
   const inputClass="w-full min-w-0 border-0 bg-transparent px-1 py-1 text-[11px] text-white outline-none focus:bg-white/10";
@@ -179,7 +184,7 @@ function AutoPartsEditor({value,onChange,company,invoiceNumber,busy,onSave}) {
       <div className="w-full overflow-x-auto"><table className="w-full min-w-[540px] table-fixed border-collapse border border-slate-400/70 text-left" dir="ltr">
         <colgroup><col style={{width:"6%"}}/><col style={{width:"28%"}}/><col style={{width:"16%"}}/><col style={{width:"6%"}}/><col style={{width:"28%"}}/><col style={{width:"16%"}}/></colgroup>
         <thead><tr>{["No.","Engine / Chassis / Part Number","Price (JPY)","No.","Engine / Chassis / Part Number","Price (JPY)"].map((t,i)=><th key={i} className="border border-slate-400/70 bg-white/10 px-1 py-1 text-[9px] font-semibold text-white">{t}</th>)}</tr></thead>
-        <tbody>{Array.from({length:count},(_,i)=><tr key={i}>{[0,1].map(side=>{const idx=start+i+side*count;return <React.Fragment key={side}><td className="border border-slate-400/70 text-center text-[10px]">{idx+1}</td><td className="border border-slate-400/70">{type==="parts" ? <SparePartNameInput ariaLabel={"Parts name "+(idx+1)} value={rows[idx]?.number||""} onChange={v=>setLine(type,idx,"number",v)} className={inputClass}/> : <input aria-label={title+" number "+(idx+1)} className={inputClass} value={rows[idx]?.number||""} maxLength={80} onChange={e=>setLine(type,idx,"number",e.target.value)}/>}</td><td className="border border-slate-400/70"><input aria-label={title+" price "+(idx+1)} type="text" inputMode="numeric" className={inputClass} value={rows[idx]?.price==null||rows[idx]?.price===""?"":money(rows[idx].price)} onChange={e=>{const raw=e.target.value.replace(/[¥,\s]/g,"");if(/^\d*$/.test(raw))setLine(type,idx,"price",raw);}}/></td></React.Fragment>})}</tr>)}</tbody>
+        <tbody>{Array.from({length:count},(_,i)=><tr key={i}>{[0,1].map(side=>{const idx=start+i+side*count;return <React.Fragment key={side}><td className="border border-slate-400/70 text-center text-[10px]">{idx+1}</td><td className="border border-slate-400/70">{type==="parts" ? <SparePartNameInput ariaLabel={"Parts name "+(idx+1)} value={rows[idx]?.number||""} onChange={v=>setLine(type,idx,"number",v)} className={inputClass}/> : <div className="relative"><input id={"auto-"+type+"-number-"+idx} aria-label={title+" number "+(idx+1)} aria-invalid={duplicates(type,idx).length>0} className={inputClass+(duplicates(type,idx).length?" !bg-red-500/25 !text-red-300":"")} value={rows[idx]?.number||""} maxLength={80} autoComplete="off" onFocus={()=>setFocusedNumber(type+idx)} onBlur={()=>setFocusedNumber("")} onKeyDown={e=>nextCell(e,type,idx,"number")} onChange={e=>setLine(type,idx,"number",e.target.value)}/>{focusedNumber===type+idx&&normalizeNumber(rows[idx]?.number)&&<div className="absolute left-0 top-full z-30 min-w-full max-h-40 overflow-auto bg-[var(--surface)] shadow-lg">{rows.map((r,j)=>({number:r.number,j})).filter(r=>r.j!==idx&&normalizeNumber(r.number).startsWith(normalizeNumber(rows[idx]?.number))).map(r=><div key={r.j} className="whitespace-nowrap px-2 py-1 text-xs text-red-400">No. {r.j+1}: {r.number}{normalizeNumber(r.number)===normalizeNumber(rows[idx]?.number)?" — Duplicate":""}</div>)}</div>}</div>}</td><td className="border border-slate-400/70"><input id={"auto-"+type+"-price-"+idx} onKeyDown={e=>nextCell(e,type,idx,"price")} aria-label={title+" price "+(idx+1)} type="text" inputMode="numeric" className={inputClass} value={rows[idx]?.price==null||rows[idx]?.price===""?"":money(rows[idx].price)} onChange={e=>{const raw=e.target.value.replace(/[¥,\s]/g,"");if(/^\d*$/.test(raw))setLine(type,idx,"price",raw);}}/></td></React.Fragment>})}</tr>)}</tbody>
       </table></div>
     </div>;
   }
@@ -195,7 +200,8 @@ function AutoPartsEditor({value,onChange,company,invoiceNumber,busy,onSave}) {
     <p className="mt-3 text-xs text-muted-foreground">The following lists print on a separate PDF page.</p>
     {list("CHASSIS LIST","chassis",0,6)}
     {list("PARTS LIST","parts",0,20)}
-    <button type="button" disabled={busy} onClick={onSave} className="gold-gradient mt-5 rounded px-4 py-2 font-semibold text-black disabled:opacity-50">{busy?"Saving...":"Confirm & Save PDF"}</button>
+    {hasDuplicates&&<p role="alert" className="mt-3 text-red-400">Duplicate engine or chassis number. Correct highlighted rows before saving.</p>}
+    <button type="button" disabled={busy||hasDuplicates} onClick={onSave} className="gold-gradient mt-5 rounded px-4 py-2 font-semibold text-black disabled:opacity-50">{busy?"Saving...":"Confirm & Save PDF"}</button>
   </div>;
 }
 
