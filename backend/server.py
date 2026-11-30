@@ -5147,6 +5147,8 @@ class AutoPartsLine(BaseModel):
 
 
 class AutoPartsRequest(BaseModel):
+    company_name: Optional[str] = Field(default=None, max_length=160)
+    company_address: Optional[str] = Field(default=None, max_length=500)
     container_no: str = Field(default="", max_length=40)
     request_id: UUID
     loading_date: date
@@ -5198,6 +5200,9 @@ async def issue_auto_parts_invoice(body: AutoPartsRequest, user: dict = Depends(
             if row["price"] is not None and not row["number"].strip():
                 raise HTTPException(400, "Enter a number or description for each priced item")
     validate_auto_parts_sections(sections)
+    settings = {**settings, "name": body.company_name.strip() if body.company_name is not None else settings.get("name", ""), "address": body.company_address.strip() if body.company_address is not None else settings.get("address", "")}
+    if not settings["name"]:
+        raise HTTPException(400, "Company name is required")
     counter = await db.settings.find_one_and_update(
         {"id": settings_id(), "company_id": cid},
         {"$inc": {"paper_invoice_seq": 1}, "$setOnInsert": {"id": settings_id(), "company_id": cid}},
@@ -5215,7 +5220,7 @@ async def issue_auto_parts_invoice(body: AutoPartsRequest, user: dict = Depends(
 
 @api.get("/paper/auto-parts/{doc_id}/sheet")
 async def auto_parts_sheet(doc_id: str, user: dict = Depends(require("settings.manage"))):
-    doc = await sdb.issued_documents.find_one({"id": doc_id, "kind": "custom"}, {"_id": 0, "number": 1, "loading_date": 1, "container_no": 1, "sections": 1})
+    doc = await sdb.issued_documents.find_one({"id": doc_id, "kind": "custom"}, {"_id": 0, "number": 1, "loading_date": 1, "container_no": 1, "sections": 1, "to.name": 1, "to.address": 1})
     if not doc or not doc.get("sections"):
         raise HTTPException(404, "Editable invoice sheet not found")
     return doc
@@ -5229,8 +5234,16 @@ async def edit_auto_parts_invoice(doc_id: str, body: AutoPartsRequest, user: dic
     sections = {name: [r.model_dump() for r in getattr(body, name)] for name in ("engines", "chassis", "parts")}
     validate_auto_parts_sections(sections)
     updated = {**doc, "sections": sections, "loading_date": body.loading_date.isoformat(), "container_no": body.container_no.strip().upper()}
+    company = dict(doc.get("to") or {})
+    if body.company_name is not None:
+        company["name"] = body.company_name.strip()
+    if body.company_address is not None:
+        company["address"] = body.company_address.strip()
+    if not company.get("name"):
+        raise HTTPException(400, "Company name is required")
+    updated.update({"to": company, "from": company, "party": company["name"]})
     pdf = base64.b64encode(auto_parts_invoice_pdf(updated)).decode()
-    result = await sdb.issued_documents.update_one({"id": doc_id, "kind": "custom"}, {"$set": {"sections": sections, "loading_date": updated["loading_date"], "container_no": updated["container_no"], "pdf": pdf, "updated_at": now_iso()}})
+    result = await sdb.issued_documents.update_one({"id": doc_id, "kind": "custom"}, {"$set": {"sections": sections, "loading_date": updated["loading_date"], "container_no": updated["container_no"], "to": company, "from": company, "party": company["name"], "pdf": pdf, "updated_at": now_iso()}})
     if not result.matched_count:
         raise HTTPException(404, "Invoice not found")
     await audit(user, "update", "issued_document", f"Edited invoice {doc['number']}")
