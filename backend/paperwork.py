@@ -184,6 +184,7 @@ def auto_parts_invoice_pdf(doc):
         c.drawRightString(right, h-35, doc["number"])
         c.setFont("Helvetica", 9)
         c.drawRightString(right, h-50, "Loading: " + str(doc.get("loading_date") or ""))
+        c.drawRightString(right, h-64, "Container No.: " + str(doc.get("container_no") or ""))
         c.setFont("Helvetica-Bold", 11)
         c.drawCentredString(w/2, h-92, title)
         c.setFont("Helvetica-Bold", 10)
