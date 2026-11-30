@@ -122,6 +122,29 @@ export default function Launcher() {
   const [period, setPeriod] = useState("month");
   const [addOpen, setAddOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [blWarnings,setBlWarnings]=useState([]);
+  const [blOpen,setBlOpen]=useState(false);
+  const [blChecking,setBlChecking]=useState(false);
+  useEffect(()=>{
+    if(!can("finance.view")) return;
+    let active=true;
+    const refresh=()=>api.get("/container-account/surrender-warnings").then(r=>{if(active)setBlWarnings(r.data.rows||[]);}).catch(()=>{});
+    refresh();
+    const timer=setInterval(refresh,60000);
+    window.addEventListener("focus",refresh);
+    return ()=>{active=false;clearInterval(timer);window.removeEventListener("focus",refresh);};
+  },[can]);
+  const openContainer=async()=>{
+    if(blChecking)return;
+    setBlChecking(true);
+    let rows=blWarnings;
+    try {const r=await api.get("/container-account/surrender-warnings",{timeout:5000,__noRetry:true});rows=r.data.rows||[];setBlWarnings(rows);}
+    catch(e){toast.error("Could not refresh BL warnings");}
+    finally{setBlChecking(false);}
+    if(rows.length)setBlOpen(true);else navigate("/container");
+  };
+  const continueContainer=()=>{setBlOpen(false);navigate("/container");};
+
 
   const monthStr = new Date().toISOString().slice(0, 7);
   const yearStr = monthStr.slice(0, 4);
@@ -168,7 +191,7 @@ export default function Launcher() {
   const bottom = [
     { key: "home", icon: Home, onClick: () => navigate("/"), active: true },
     { key: "activity", icon: Clock, onClick: () => navigate("/audit") },
-    { key: "container_tt", icon: Container, onClick: () => navigate("/container") },
+    { key: "container_tt", icon: Container, onClick: openContainer, count: blWarnings.length },
     { key: "logout", icon: Power, onClick: () => { logout(); navigate("/login"); } },
   ];
 
@@ -368,6 +391,12 @@ export default function Launcher() {
         </>
       )}
 
+      {blOpen && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-label="BL Surrender Pending">
+        <section className="w-full max-w-md rounded-xl border border-red-500 bg-[var(--surface)] p-4 shadow-xl">
+          <div className="flex items-center justify-between gap-2 mb-4"><h2 className="flex items-center gap-2 font-bold text-red-500"><AlertTriangle size={22}/> BL Surrender Pending ({blWarnings.length})</h2><button type="button" aria-label="Close and continue" onClick={continueContainer} className="p-2 text-xl">×</button></div>
+          <div className="max-h-[55vh] overflow-y-auto space-y-2">{blWarnings.map(row=><div key={row.id} className="rounded-lg border border-red-500/40 p-3"><strong>{row.container_no}</strong><p className="text-sm">{row.company} · {row.destination}</p><p className="text-sm">Loading Date: {row.date}</p><p className="text-sm text-red-500">BL Surrender Pending · {row.days_overdue} day(s) overdue</p></div>)}</div>
+          <button type="button" onClick={continueContainer} className="mt-4 w-full rounded-lg border border-[var(--gold)] p-3 font-semibold">Continue to Container &amp; TT</button>
+        </section></div>}
       {/* Bottom tab bar */}
       <div className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[var(--surface)] backdrop-blur-xl">
         <div className="mx-auto flex max-w-2xl items-end justify-between px-8 py-2">
@@ -438,7 +467,7 @@ function TabBtn({ b, t }) {
   return (
     <button data-testid={`tab-${b.key}`} onClick={b.onClick}
       className={`flex flex-col items-center gap-1 ${b.active ? "gold-text" : b.key === "container_tt" ? "gold-text" : "text-muted-foreground hover:text-white"}`}>
-      <b.icon size={20} />
+      <span className="relative"><b.icon size={20} />{b.count>0&&<span className="absolute -right-3 -top-2 min-w-[18px] rounded-full bg-red-600 px-1 text-center text-[10px] font-bold leading-[18px] text-white" aria-label={b.count+" pending BL surrender"}>{b.count}</span>}</span>
       <span className="text-[10px]">{b.key === "container_tt" ? "Container & TT" : t(b.key)}</span>
     </button>
   );
