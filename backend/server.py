@@ -5163,6 +5163,21 @@ async def auto_parts_next_number(user: dict = Depends(require("settings.manage")
     return {"number": f"{cid}{year}-{seq:03d}"}
 
 
+def validate_auto_parts_sections(sections):
+    if not any(r["number"].strip() for rows in sections.values() for r in rows):
+        raise HTTPException(400, "Enter at least one engine, chassis, or part")
+    for name, rows in sections.items():
+        seen = set()
+        for row in rows:
+            number = re.sub(r"[\s-]", "", row["number"].strip().upper())
+            if row["price"] is not None and not row["number"].strip():
+                raise HTTPException(400, "Enter a number or description for each priced item")
+            if name != "parts" and number:
+                if number in seen:
+                    raise HTTPException(400, "Duplicate number: " + row["number"])
+                seen.add(number)
+
+
 @api.post("/paper/auto-parts")
 async def issue_auto_parts_invoice(body: AutoPartsRequest, user: dict = Depends(require("settings.manage"))):
     cid = current_company.get()
@@ -5181,6 +5196,7 @@ async def issue_auto_parts_invoice(body: AutoPartsRequest, user: dict = Depends(
         for row in rows:
             if row["price"] is not None and not row["number"].strip():
                 raise HTTPException(400, "Enter a number or description for each priced item")
+    validate_auto_parts_sections(sections)
     counter = await db.settings.find_one_and_update(
         {"id": settings_id(), "company_id": cid},
         {"$inc": {"paper_invoice_seq": 1}, "$setOnInsert": {"id": settings_id(), "company_id": cid}},
@@ -5193,6 +5209,30 @@ async def issue_auto_parts_invoice(body: AutoPartsRequest, user: dict = Depends(
            "party": settings["name"], "sections": sections, "created_at": now_iso()}
     doc["pdf"] = base64.b64encode(auto_parts_invoice_pdf(doc)).decode()
     await db.issued_documents.update_one({"_id": key}, {"$setOnInsert": doc}, upsert=True)
+    return {"id": doc_id}
+
+
+@api.get("/paper/auto-parts/{doc_id}/sheet")
+async def auto_parts_sheet(doc_id: str, user: dict = Depends(require("settings.manage"))):
+    doc = await sdb.issued_documents.find_one({"id": doc_id, "kind": "custom"}, {"_id": 0, "number": 1, "loading_date": 1, "sections": 1})
+    if not doc or not doc.get("sections"):
+        raise HTTPException(404, "Editable invoice sheet not found")
+    return doc
+
+
+@api.put("/paper/auto-parts/{doc_id}")
+async def edit_auto_parts_invoice(doc_id: str, body: AutoPartsRequest, user: dict = Depends(require("settings.manage"))):
+    doc = await sdb.issued_documents.find_one({"id": doc_id, "kind": "custom"}, {"_id": 0})
+    if not doc or not doc.get("sections"):
+        raise HTTPException(404, "Editable invoice sheet not found")
+    sections = {name: [r.model_dump() for r in getattr(body, name)] for name in ("engines", "chassis", "parts")}
+    validate_auto_parts_sections(sections)
+    updated = {**doc, "sections": sections, "loading_date": body.loading_date.isoformat()}
+    pdf = base64.b64encode(auto_parts_invoice_pdf(updated)).decode()
+    result = await sdb.issued_documents.update_one({"id": doc_id, "kind": "custom"}, {"$set": {"sections": sections, "loading_date": updated["loading_date"], "pdf": pdf, "updated_at": now_iso()}})
+    if not result.matched_count:
+        raise HTTPException(404, "Invoice not found")
+    await audit(user, "update", "issued_document", f"Edited invoice {doc['number']}")
     return {"id": doc_id}
 
 
