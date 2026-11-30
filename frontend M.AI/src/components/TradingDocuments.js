@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api, apiError } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
 import { useSettings } from "@/context/SettingsContext";
 import { Btn, Field, Input, Modal } from "@/components/kit";
 import { previewBlob, printWindow } from "@/lib/documentPreview";
@@ -80,14 +81,31 @@ export function OwnerDocuments({compact=false, invoiceKind="manual", externalAct
   const [mode,setMode]=useState(""),[seller,setSeller]=useState({name:""}),[rows,setRows]=useState([]),[busy,setBusy]=useState(false);
   const [savedSellers,setSavedSellers]=useState([]),[sellerSearch,setSellerSearch]=useState(""),[sellerPicker,setSellerPicker]=useState(false);
   useEffect(()=>{if(mode!=="manual"||invoiceKind!=="manual")return;let active=true;api.get("/paper/purchase-sellers").then(r=>{if(active)setSavedSellers(r.data||[]);}).catch(failed);return()=>{active=false;};},[mode,invoiceKind]);
+  const {user}=useAuth();
+  const draftKey="mtc-auto-draft:"+String(user?.id||"unknown")+":"+String(localStorage.getItem("mtc_company")||"MTC");
+  const [editId,setEditId]=useState("");
   const [autoParts,setAutoParts]=useState(null);
+  function storeDraft(value,id,number,request){
+    try{localStorage.setItem(draftKey,JSON.stringify({value,id,number,request}));}
+    catch(e){toast.error("Draft storage unavailable. Keep this sheet open until saved.");}
+  }
+  async function editSheet(id){
+    try{
+      const existing=localStorage.getItem(draftKey);
+      if(existing){toast.error("Finish the current invoice draft before editing another invoice.");return;}
+      const {data}=await api.get("/paper/auto-parts/"+encodeURIComponent(id)+"/sheet");
+      const value={loading_date:data.loading_date,...data.sections};
+      requestId.current=crypto.randomUUID();setEditId(id);setNextAutoNumber(data.number);setAutoParts(value);
+      storeDraft(value,id,data.number,requestId.current);setMode("auto");
+    }catch(e){failed(e);}
+  }
   const [nextAutoNumber,setNextAutoNumber]=useState("");
   const [q,setQ]=useState(""),[sortBy,setSortBy]=useState("date"),[docs,setDocs]=useState([]),[selected,setSelected]=useState([]),[archiveCount,setArchiveCount]=useState(0);const requestId=useRef(""),lock=useRef(false),pressTimer=useRef(null),suppressClick=useRef(false);
-  useEffect(()=>{if(mode!=="auto")return;let active=true;api.get("/paper/auto-parts/next-number").then(r=>{if(active)setNextAutoNumber(r.data.number||"");}).catch(()=>{});return()=>{active=false;};},[mode]);
+  useEffect(()=>{if(mode!=="auto"||editId)return;let active=true;api.get("/paper/auto-parts/next-number").then(r=>{if(active)setNextAutoNumber(r.data.number||"");}).catch(()=>{});return()=>{active=false;};},[mode,editId]);
   useEffect(()=>{let active=true;api.get("/paper/archive",{params:{kind:invoiceKind}}).then(r=>{if(active)setArchiveCount(r.data.length);}).catch(()=>{});return()=>{active=false;};},[invoiceKind,mode]);
   useEffect(()=>{if(mode!=="archive")return;let current=true;const timer=setTimeout(()=>api.get("/paper/archive",{params:{q,kind:invoiceKind,sort:sortBy}}).then(r=>{if(current){setDocs(r.data);setSelected([]);}}).catch(failed),180);return()=>{current=false;clearTimeout(timer);};},[mode,q,invoiceKind,sortBy]);
   useEffect(()=>{const id=new URLSearchParams(window.location.search).get("record");if(id)readDocument(id).catch(failed);},[]);
-  const start=useCallback(()=>{requestId.current=crypto.randomUUID();if(invoiceKind==="custom"){setNextAutoNumber("");setAutoParts({loading_date:today(),engines:Array.from({length:60},()=>({number:"",price:""})),chassis:Array.from({length:12},()=>({number:"",price:""})),parts:Array.from({length:40},()=>({number:"",price:""}))});setMode("auto");return;}setSeller({name:""});setSellerSearch("");setSellerPicker(false);setRows([newRow()]);setMode("manual");},[invoiceKind]);
+  const start=useCallback(()=>{requestId.current=crypto.randomUUID();if(invoiceKind==="custom"){try{const draft=JSON.parse(localStorage.getItem(draftKey)||"null");if(draft?.value){setAutoParts(draft.value);setEditId(draft.id||"");setNextAutoNumber(draft.number||"");requestId.current=draft.request||crypto.randomUUID();setMode("auto");return;}}catch(e){toast.error("Unable to read saved draft");return;}setEditId("");setNextAutoNumber("");setAutoParts({loading_date:today(),engines:Array.from({length:60},()=>({number:"",price:""})),chassis:Array.from({length:12},()=>({number:"",price:""})),parts:Array.from({length:40},()=>({number:"",price:""}))});setMode("auto");return;}setSeller({name:""});setSellerSearch("");setSellerPicker(false);setRows([newRow()]);setMode("manual");},[invoiceKind,draftKey]);
   useEffect(()=>{if(externalAction?.kind!==invoiceKind)return;if(externalAction.mode==="new")start();else if(externalAction.mode==="archive")setMode("archive");},[externalAction,invoiceKind,start]);
   async function save(){
     if(lock.current)return;lock.current=true;setBusy(true);
@@ -99,8 +117,9 @@ export function OwnerDocuments({compact=false, invoiceKind="manual", externalAct
     try {
       const sections={};
       for(const type of ["engines","chassis","parts"])sections[type]=autoParts[type].map(r=>({number:r.number.trim(),price:r.price===""?null:Number(r.price)}));
-      const {data}=await api.post("/paper/auto-parts",{request_id:requestId.current,loading_date:autoParts.loading_date,...sections});
-      await readDocument(data.id);setMode("");setAutoParts(null);
+      const payload={request_id:requestId.current,loading_date:autoParts.loading_date,...sections};
+      const {data}=editId?await api.put("/paper/auto-parts/"+encodeURIComponent(editId),payload):await api.post("/paper/auto-parts",payload);
+      localStorage.removeItem(draftKey);setMode("");setAutoParts(null);setEditId("");await readDocument(data.id);
     } catch(e){failed(e);} finally{lock.current=false;setBusy(false);}
   }
   function toggleSelected(id){setSelected(v=>v.includes(id)?v.filter(x=>x!==id):[...v,id]);}
@@ -126,7 +145,7 @@ export function OwnerDocuments({compact=false, invoiceKind="manual", externalAct
       </button>
     </> : <><Btn onClick={start}>{invoiceKind==="custom"?"Custom Invoice":"Purchase Invoice"}</Btn><Btn variant="dark" onClick={()=>setMode("archive")}>Saved Invoices</Btn></>}
     <Modal open={mode==="auto"} onClose={()=>setMode("")} title="New Auto Parts Invoice" wide>
-      {autoParts && <AutoPartsEditor value={autoParts} onChange={v=>{setAutoParts(v);requestId.current=crypto.randomUUID();}} company={settings} invoiceNumber={nextAutoNumber} busy={busy} onSave={saveAutoParts}/>}
+      {autoParts && <AutoPartsEditor value={autoParts} onChange={v=>{setAutoParts(v);requestId.current=crypto.randomUUID();storeDraft(v,editId,nextAutoNumber,requestId.current);}} company={settings} invoiceNumber={nextAutoNumber} busy={busy} onSave={saveAutoParts}/>}
     </Modal>
     <Modal open={mode==="manual"} onClose={()=>setMode("")} title={invoiceKind==="custom"?"New Custom Invoice":"New Purchase Invoice"} wide>
       <p className="my-2">To · {settings?.name} · {settings?.address} · {settings?.phone}</p>
@@ -139,7 +158,7 @@ export function OwnerDocuments({compact=false, invoiceKind="manual", externalAct
       <button className="gold-gradient rounded p-2 text-black" disabled={busy}>Confirm invoice</button></form>
     </Modal>
     <Modal open={mode==="archive"} onClose={()=>setMode("")} title={invoiceKind==="custom"?"Saved Custom Invoices":"Saved Invoices"} wide><div className="flex items-center gap-2"><Input placeholder="Invoice number, company, vehicle or chassis" value={q} onChange={e=>setQ(e.target.value)}/><select aria-label="Sort invoices" value={sortBy} onChange={e=>setSortBy(e.target.value)} className="h-10 min-w-0 rounded-md border border-border bg-background px-2 text-xs text-white"><option value="date">Date</option><option value="number">Invoice No.</option></select><button type="button" aria-label="Delete selected invoices" title="Delete selected" disabled={!selected.length} onClick={removeSelected} className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-border text-muted-foreground transition hover:border-red-400 hover:text-red-400 disabled:cursor-not-allowed disabled:opacity-30"><Trash2 size={17}/></button></div>
-      <p className="mt-2 text-[10px] text-muted-foreground">Tap a card to open PDF · press and hold to select</p>
+      <p className="mt-2 text-[10px] text-muted-foreground">Tap a card to open PDF · press and hold to select</p>{invoiceKind==="custom"&&<div className="my-2 space-y-1">{docs.map(d=><div key={d.id} className="flex items-center justify-between gap-2 border-b border-border py-1 text-xs"><span>{d.number} · {d.date}</span><div className="flex gap-2"><button type="button" onClick={()=>readDocument(d.id).catch(failed)}>View PDF</button><button type="button" className="rounded border px-2 py-1" onClick={()=>editSheet(d.id)}>Edit Sheet</button></div></div>)}</div>}
       <div className="mt-4 grid grid-cols-4 gap-2 sm:grid-cols-8 sm:gap-3 lg:grid-cols-10">{docs.map(d=>{const isSelected=selected.includes(d.id);return <button type="button" className={`relative flex aspect-[.72] min-w-0 flex-col items-center justify-between overflow-hidden rounded-md border p-1.5 text-center shadow-sm transition hover:-translate-y-0.5 hover:border-[var(--gold)]/80 ${isSelected?"border-red-400 bg-red-500/10 ring-2 ring-red-400/40":"border-slate-300/30 bg-white"}`} key={d.id} onPointerDown={()=>startPress(d.id)} onPointerUp={endPress} onPointerCancel={endPress} onPointerLeave={endPress} onClick={()=>{if(suppressClick.current){suppressClick.current=false;return;}readDocument(d.id).catch(failed);}}>
         <span className="absolute left-0 top-0 h-1 w-full bg-red-500"/><span className={`mt-1 grid h-8 w-7 place-items-center rounded-sm border text-red-500 ${isSelected?"border-red-400 bg-red-100":"border-slate-300 bg-slate-50"}`}>{isSelected?<Check size={16}/>:<FileText size={17}/>}</span><span className="min-w-0 max-w-full"><span title={d.party || "Invoice No."} className="block truncate text-[9px] font-bold tracking-tight text-slate-600">{d.party || "Invoice No."}</span><b className="block truncate text-[10px] leading-tight text-slate-900">{d.number || "—"}</b><span className="mt-1 block truncate text-[9px] text-slate-500">{String(d.date || "—").slice(0,10)}</span></span><span className="mb-0.5 text-[7px] font-bold uppercase tracking-wider text-red-500">PDF</span>
       </button>})}</div></Modal></div>;
