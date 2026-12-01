@@ -1400,8 +1400,24 @@ async def scanner_chassis_check(chassis, exclude_broker=None):
                 raise HTTPException(status_code=409, detail=f"Chassis number already exists in {label}")
 
 
+async def validate_old_stock(body, broker_link=None):
+    if body.payment_method != "old_stock":
+        return
+    if broker_link or body.broker_vehicle_id:
+        raise HTTPException(400, "Broker vehicles cannot be marked Old Stock")
+    try:
+        purchased = date.fromisoformat(body.purchase_date or "")
+    except ValueError:
+        raise HTTPException(400, "Old Stock requires the original purchase date")
+    if purchased.year >= await _owner_operating_year():
+        raise HTTPException(400, "Old Stock purchase date must be before the operating year")
+    if not __import__("math").isfinite(body.purchase_price) or body.purchase_price < 0:
+        raise HTTPException(400, "Invalid Old Stock value")
+
+
 @api.post("/vehicles")
 async def create_vehicle(body: Vehicle, user: dict = Depends(require("vehicles.edit"))):
+    await validate_old_stock(body)
     await scanner_chassis_check(body.chassis_number, body.broker_vehicle_id)
     if await sdb.vehicles.find_one({"chassis_number": body.chassis_number}):
         raise HTTPException(status_code=400, detail="Chassis number already exists")
@@ -1449,6 +1465,11 @@ async def update_vehicle(vid: str, body: Vehicle, user: dict = Depends(require("
         if not broker_link:
             bv = await sdb.broker_vehicles.find_one({"vehicle_id": vid}, {"_id": 0, "id": 1})
             broker_link = bv.get("id") if bv else None
+    if not existing:
+        raise HTTPException(404, "Vehicle not found")
+    await validate_old_stock(body, broker_link)
+    if await sdb.vehicles.find_one({"chassis_number": body.chassis_number, "id": {"$ne": vid}}):
+        raise HTTPException(400, "Chassis number already exists")
     if broker_link:
         updates["broker_vehicle_id"] = broker_link
         updates["payment_method"] = None
@@ -3786,7 +3807,7 @@ async def summarize(start, end):
     hi = end + "T23:59:59"
     def rng(f):
         return {f: {"$gte": start, "$lte": hi}}
-    pv = await sdb.vehicles.find({"$or": [{"purchase_date": {"$gte": start, "$lte": hi}}, {"purchase_date": {"$in": [None, ""]}, "created_at": {"$gte": start, "$lte": hi}}]}, {"_id": 0, "purchase_price": 1}).to_list(20000)
+    pv = await sdb.vehicles.find({"payment_method": {"$ne": "old_stock"}, "$or": [{"purchase_date": {"$gte": start, "$lte": hi}}, {"purchase_date": {"$in": [None, ""]}, "created_at": {"$gte": start, "$lte": hi}}]}, {"_id": 0, "purchase_price": 1}).to_list(20000)
     complete = await sdb.vehicles.find({"status": {"$in": ["sold", "sold_complete"]}, "sale_date": {"$gte": start, "$lte": hi}}, {"_id": 0}).to_list(20000)
     complete_sales = sum(v.get("sale_price", 0) for v in complete)
     complete_recv = sum(v.get("amount_received", 0) for v in complete if not v.get("invoice_id"))
@@ -3905,7 +3926,7 @@ async def report_detail(start, end):
     cmap = {c["id"]: c["name"] for c in await sdb.customers.find({}, {"_id": 0, "id": 1, "name": 1}).to_list(10000)}
     def vname(v):
         return v.get("vehicle_name") or f"{v.get('make','')} {v.get('model','')}".strip() or "—"
-    purchases = await sdb.vehicles.find({"purchase_date": {"$gte": start, "$lte": hi}}, {"_id": 0}).sort("purchase_date", 1).to_list(20000)
+    purchases = await sdb.vehicles.find({"payment_method": {"$ne": "old_stock"}, "purchase_date": {"$gte": start, "$lte": hi}}, {"_id": 0}).sort("purchase_date", 1).to_list(20000)
     parts = await sdb.parts.find({"$or": [
         {"purchase_date": {"$gte": start, "$lte": hi}},
         {"purchase_date": None, "created_at": {"$gte": start, "$lte": hi}}]}, {"_id": 0}).to_list(20000)
@@ -4634,7 +4655,7 @@ async def build_owner_annual_summary(year: int, end_date: str = None) -> dict:
     def amount(rows, key):
         return round(sum(float(x.get(key) or 0) for x in rows), 2)
     vehicles = await sdb.vehicles.find({}, {"_id": 0}).to_list(50000)
-    purchased = [v for v in vehicles if start <= str(v.get("purchase_date") or "")[:10] <= end]
+    purchased = [v for v in vehicles if v.get("payment_method") != "old_stock" and start <= str(v.get("purchase_date") or "")[:10] <= end]
     dismantled = [v for v in vehicles if start <= str(v.get("dismantle_date") or "")[:10] <= end]
     complete = [v for v in vehicles if v.get("status") in ("sold", "sold_complete") and start <= str(v.get("sale_date") or "")[:10] <= end]
     direct_parts = await sdb.parts.find({}, {"_id": 0}).to_list(50000)
