@@ -541,7 +541,8 @@ class DismantleIn(BaseModel):
     # Optional fixed scrap value for this vehicle. Blank/None means normal monthly allocation.
     scrap_amount: Optional[float] = None
     # Required decision from UI: True = went with engine, False = retained.
-    shokubai_with_engine: Optional[bool] = None
+    shokubai_with_engine: Optional[bool] = None  # legacy client compatibility
+    shokubai_amount: Optional[float] = Field(default=None, ge=0, lt=1e15)
 
 
 class CompleteSaleIn(BaseModel):
@@ -1512,8 +1513,9 @@ async def dismantle_vehicle(vid: str, body: DismantleIn, user: dict = Depends(re
     if v["status"] != "in_stock":
         raise HTTPException(status_code=400, detail="Only in-stock vehicles can be dismantled")
     dismantle_date = body.dismantle_date or now_iso()[:10]
-    if body.shokubai_with_engine is None:
-        raise HTTPException(status_code=400, detail="Please select whether Shokubai went with the engine")
+    shokubai_amount = body.shokubai_amount
+    if "shokubai_amount" not in body.model_fields_set and body.shokubai_with_engine is True:
+        shokubai_amount = 0
     if body.scrap_amount is not None and body.scrap_amount < 0:
         raise HTTPException(status_code=400, detail="Scrap amount cannot be negative")
     created = []
@@ -1552,7 +1554,8 @@ async def dismantle_vehicle(vid: str, body: DismantleIn, user: dict = Depends(re
                                  "dismantle_date": dismantle_date, "dismantled_date": now_iso(),
                                  "recovery_status": "open",
                                  "scrap_amount": body.scrap_amount,
-                                 "shokubai_with_engine": body.shokubai_with_engine}})
+                                 "shokubai_amount": shokubai_amount,
+                                 "shokubai_with_engine": shokubai_amount == 0}})
     await audit(user, "dismantle", "vehicle",
                 f"Dismantled vehicle {v['chassis_number']} on {dismantle_date} into {len(created)} part(s) + {len(tracked)} tracked; cost from purchase {v['purchase_price']}")
     return {"vehicle_id": vid, "parts_created": created, "tracked_created": tracked}
@@ -3717,15 +3720,25 @@ async def create_shok(body: ShokubaiIn, user: dict = Depends(require("finance.ed
     async for a in sdb.shokubai_allocations.find({}, {"_id": 0, "vehicle_ids": 1}):
         already.update(a["vehicle_ids"])
     vehicles = await sdb.vehicles.find({"status": "dismantled", "shokubai_with_engine": {"$ne": True},
-        "dismantle_date": {"$gt": prev_cutoff, "$lte": body.sale_date + "T23:59:59"}}, {"_id": 0, "id": 1}).to_list(10000)
+        "shokubai_amount": {"$ne": 0},
+        "dismantle_date": {"$gt": prev_cutoff, "$lte": body.sale_date + "T23:59:59"}}, {"_id": 0, "id": 1, "shokubai_amount": 1}).to_list(10000)
     ids = [v["id"] for v in vehicles if v["id"] not in already]
     if not ids:
         raise HTTPException(status_code=400, detail="No eligible dismantled vehicles for this period")
-    per = round(body.total_amount / len(ids), 2)
-    vehicle_amounts = split_vehicle_amount(body.total_amount, ids)
+    eligible = [v for v in vehicles if v["id"] in ids]
+    fixed = {v["id"]: round(float(v["shokubai_amount"]), 2) for v in eligible if v.get("shokubai_amount") is not None}
+    fixed_total = round(sum(fixed.values()), 2)
+    remaining = round(body.total_amount - fixed_total, 2)
+    normal_ids = [v["id"] for v in eligible if v.get("shokubai_amount") is None]
+    if remaining < 0 or any(x < 0 for x in fixed.values()):
+        raise HTTPException(400, "Fixed Shokubai amounts exceed total or are invalid")
+    if not normal_ids and remaining != 0:
+        raise HTTPException(400, "Total Shokubai must equal fixed amounts when no unknown values remain")
+    per = round(remaining / len(normal_ids), 2) if normal_ids else 0
+    vehicle_amounts = {**fixed, **(split_vehicle_amount(remaining, normal_ids) if normal_ids else {})}
     doc = {"id": new_id(), "prev_cutoff": prev_cutoff, "new_cutoff": body.sale_date,
            "sale_date": body.sale_date, "total_amount": body.total_amount, "vehicle_ids": ids,
-           "per_vehicle": per, "vehicle_amounts": vehicle_amounts, "vehicle_count": len(ids), "created_at": now_iso()}
+           "per_vehicle": per, "vehicle_amounts": vehicle_amounts, "fixed_total": fixed_total, "vehicle_count": len(ids), "created_at": now_iso()}
     await sdb.shokubai_allocations.insert_one(doc)
     doc.pop("_id", None)
     await audit(user, "create", "shokubai_allocation",
