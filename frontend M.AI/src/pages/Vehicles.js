@@ -324,7 +324,7 @@ export default function Vehicles() {
             <DollarSign size={16} className="text-emerald-400" /></Btn>}
         {editable && v.status === "in_stock" &&
           <Btn variant="ghost" data-testid={`dismantle-btn-${v.id}`}
-            onClick={() => setDismantle({ vehicle: v, dismantle_date: new Date().toISOString().slice(0, 10), scrap_amount: "", shokubai_with_engine: null })}>
+            onClick={() => setDismantle({ vehicle: v, dismantle_date: new Date().toISOString().slice(0, 10), scrap_amount: "", shokubai_amount: "" })}>
             <Wrench size={16} className="text-[var(--gold)]" /></Btn>}
         {editable && <Btn variant="ghost" onClick={() => del(v.id)}><Trash2 size={16} className="text-red-400" /></Btn>}
       </div>) },
@@ -527,18 +527,16 @@ export default function Vehicles() {
             <Field label={t("dismantle_date")}><Input type="date" data-testid="dismantle-date" value={dismantle.dismantle_date} onChange={(e) => setDismantle({ ...dismantle, dismantle_date: e.target.value })} /></Field>
             <Field label="Scrap Amount (optional)"><Input type="number" min="0" value={dismantle.scrap_amount} onChange={(e) => setDismantle({ ...dismantle, scrap_amount: e.target.value })} /></Field>
             <div className="-mt-2 mb-3 text-xs text-muted-foreground" dir="rtl">اگر یہ گاڑی چھوٹی یا ہلکی ہے اور آپ کو اس کے اسکریپ کی تقریباً رقم معلوم ہے تو یہاں درج کریں۔ رقم معلوم نہ ہو تو خالی چھوڑ دیں۔</div>
-            <div className="mb-3">
-              <div className="mb-2 text-sm font-medium text-white" dir="rtl">شوکوبائی انجن کے ساتھ گیا؟</div>
-              <div className="flex gap-2">{[[true,"YES"],[false,"NO"]].map(([v,l]) => <button key={l} type="button" onClick={() => setDismantle({...dismantle, shokubai_with_engine:v})} className={`rounded-sm border px-5 py-2 text-sm font-bold ${dismantle.shokubai_with_engine===v ? "border-[var(--gold)] bg-[var(--gold)]/15 text-[var(--gold)]" : "border-border text-white"}`}>{dismantle.shokubai_with_engine===v ? "✓ " : ""}{l}</button>)}</div>
-            </div>
+            <Field label="Shokubai Amount (optional)"><Input type="number" min="0" value={dismantle.shokubai_amount} onChange={(e) => setDismantle({...dismantle, shokubai_amount:e.target.value})}/></Field>
+            <div className="-mt-2 mb-3 text-xs text-muted-foreground" dir="rtl">انجن کے ساتھ گیا ہو تو 0 لکھیں۔ قیمت معلوم ہو تو رقم درج کریں، معلوم نہ ہو تو خالی چھوڑ دیں۔</div>
             <div className="mt-4 flex justify-end gap-2">
               <Btn variant="dark" onClick={() => setDismantle(null)}>{t("cancel")}</Btn>
-              <Btn disabled={!dismantle.dismantle_date || dismantle.shokubai_with_engine === null} data-testid="confirm-dismantle" onClick={async () => {
+              <Btn disabled={!dismantle.dismantle_date || +dismantle.shokubai_amount < 0 || +dismantle.scrap_amount < 0} data-testid="confirm-dismantle" onClick={async () => {
                 try {
                   await api.post(`/vehicles/${dismantle.vehicle.id}/dismantle`, {
                     parts: [], dismantle_date: dismantle.dismantle_date,
                     scrap_amount: dismantle.scrap_amount === "" ? null : +dismantle.scrap_amount,
-                    shokubai_with_engine: dismantle.shokubai_with_engine,
+                    shokubai_amount: dismantle.shokubai_amount === "" ? null : +dismantle.shokubai_amount,
                     create_engine: true, create_half_cut: false });
                   toast.success(t("dismantle")); setDismantle(null); load();
                 } catch (e) { toast.error(apiError(e)); }
