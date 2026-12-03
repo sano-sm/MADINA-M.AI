@@ -26,13 +26,13 @@ export function PartyFields({value,onChange,broker}) {
     <TaxId value={value} onChange={onChange}/></>;
 }
 
-async function readDocument(id) {
+export async function readDocument(id) {
   const {data,headers} = await api.get("/paper/"+encodeURIComponent(id)+"/pdf",{responseType:"blob"});
   const name = /filename="([^"]+)"/.exec(headers["content-disposition"] || "")?.[1];
   previewBlob(data,name || "Invoice.pdf");
 }
 
-function Statement({party, rows}) {
+export function Statement({party, rows}) {
   function print() {
     const w = printWindow(); if (!w) return;
     const d=w.document; d.open(); d.write("<!doctype html><html><head><title>Customer statement</title><style>body{font:13px Arial;padding:20px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #aaa;padding:6px;text-align:left}h1{color:#163f35}</style></head><body></body></html>"); d.close();
