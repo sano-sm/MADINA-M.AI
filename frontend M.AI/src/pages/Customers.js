@@ -1,6 +1,7 @@
 import { TaxId, Statement, readDocument } from "@/components/TradingDocuments";
 import CustomerSalesFolders from "@/components/CustomerSalesFolders";
 import React, { useEffect, useState, useCallback, useRef } from "react";
+import { createPortal } from "react-dom";
 import { api, apiError } from "@/lib/api";
 import NameSuggestInput from "@/components/NameSuggestInput";
 import { useI18n } from "@/context/I18nContext";
@@ -34,9 +35,12 @@ export default function Customers() {
   const [salesSearch, setSalesSearch] = useState("");
   const [folderedSales, setFolderedSales] = useState(new Set());
   const [folderScreen,setFolderScreen] = useState("list");
+  const [folderSelection,setFolderSelection] = useState(null);
+  const folderControlsRef=useRef(null);
   const handleFolderScreen = useCallback((screen) => setFolderScreen(screen), []);
+  const handleFolderSelection = useCallback((selection) => setFolderSelection(selection), []);
   const handleFolderedSales = useCallback((keys) => setFolderedSales(keys), []);
-  const saleNotFoldered=(type,id)=>!folderedSales.has(type+":"+id);
+  const saleNotFoldered=(type,id)=>folderScreen==="select"||!folderedSales.has(type+":"+id);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const editable = can("customers.edit");
@@ -47,7 +51,7 @@ export default function Customers() {
   const [invoiceBusy,setInvoiceBusy]=useState(false);
   const invoiceLock=useRef(false), invoiceRequest=useRef(""), invoiceSession=useRef(0);
   const resetInvoice=()=>{invoiceSession.current++;setInvoiceRows(null);setInvoiceSelected([]);};
-  const closeDetail=()=>{if(invoiceLock.current)return;resetInvoice();setFolderedSales(new Set());setFolderScreen("list");setDetail(null);};
+  const closeDetail=()=>{if(invoiceLock.current)return;if(folderScreen!=="list"){window.dispatchEvent(new Event("customer-sales-folder-back"));return;}resetInvoice();setFolderedSales(new Set());setFolderScreen("list");setFolderSelection(null);setDetail(null);};
   async function toggleInvoice(){
     if(invoiceLock.current)return;
     if(invoiceRows!==null){resetInvoice();return;}
@@ -59,6 +63,11 @@ export default function Customers() {
   function selectInvoice(ids){if(invoiceLock.current)return;setInvoiceSelected(ids);invoiceRequest.current=crypto.randomUUID();}
   const keysFor=(type,id)=> (invoiceRows||[]).filter(r=>type==="invoice"?r.key.startsWith(id+":"):r.key===(type==="tracked_sale"?"tracked:"+id:type==="part_sale"?"part-sale:"+id:id)).map(r=>r.key);
   function invoiceTick(type,id){
+    if(folderScreen==="select"&&folderSelection){
+      const selected=folderSelection.selected.some(x=>x.sale_type===type&&x.sale_id===id);
+      const unavailable=!selected&&folderedSales.has(type+":"+id);
+      return <button type="button" disabled={folderSelection.busy||unavailable} aria-label="Select for sales folder" aria-pressed={selected} onClick={()=>folderSelection.onToggle(type,id)} className={`flex h-6 w-6 shrink-0 items-center justify-center rounded border text-sm font-bold ${selected?"border-emerald-500 bg-emerald-600 text-white":unavailable?"border-border opacity-30":"border-emerald-500 text-emerald-400"}`}>✓</button>;
+    }
     const keys=keysFor(type,id), active=invoiceRows!==null&&keys.length>0;
     const checked=active&&keys.every(k=>invoiceSelected.includes(k));
     return <button type="button" disabled={!active||invoiceBusy} aria-label="Select for invoice" aria-pressed={checked} onClick={()=>selectInvoice(checked?invoiceSelected.filter(k=>!keys.includes(k)):[...new Set([...invoiceSelected,...keys])])} className={`flex h-6 w-6 shrink-0 items-center justify-center rounded border text-sm font-bold ${checked?"border-emerald-500 bg-emerald-600 text-white":active?"border-emerald-500 text-emerald-400":"border-border text-muted-foreground opacity-50"}`}>✓</button>;
@@ -301,7 +310,7 @@ export default function Customers() {
             </div>
             <style>{".customer-top-action{min-width:0}.customer-top-action > button{width:100%;min-width:0;height:48px;box-sizing:border-box;padding:6px 4px;justify-content:center;text-align:center;white-space:normal;font-size:clamp(11px,3.5vw,14px);line-height:1.2}"}</style>
             <div className="mb-2 flex min-w-0 flex-col gap-1.5">
-              <div className="flex min-w-0 items-center justify-between gap-2"><h4 className="font-head font-bold gold-text">{t("sales_history")}</h4><CustomerSalesFolders customer={detail} editable={editable} onHiddenChange={handleFolderedSales} onViewChange={handleFolderScreen} controlsOnly /></div>
+              <div className="flex min-w-0 items-center justify-between gap-2"><h4 className="font-head font-bold gold-text">{t("sales_history")}</h4><span ref={folderControlsRef} className="flex shrink-0 items-center"/></div>
               <div className="flex w-full min-w-0 items-center gap-2 rounded-sm border border-border bg-[var(--surface-2)] px-3 py-2">
                 <Search size={14} className="shrink-0 text-muted-foreground" />
                 <input
@@ -314,9 +323,10 @@ export default function Customers() {
                 {salesSearch && <button type="button" onClick={() => setSalesSearch("")} className="text-xs text-muted-foreground hover:text-white">×</button>}
               </div>
             </div>
-            <CustomerSalesFolders customer={detail} editable={editable} onHiddenChange={handleFolderedSales} onViewChange={handleFolderScreen} contentOnly />
-            {invoiceRows!==null&&<div className="mb-2 flex items-center justify-between gap-2"><label className="text-sm"><input type="checkbox" disabled={invoiceBusy} checked={invoiceRows.length>0&&invoiceSelected.length===invoiceRows.length} onChange={e=>selectInvoice(e.target.checked?invoiceRows.map(r=>r.key):[])}/> Select All</label><span className="text-xs">{invoiceSelected.length} Selected</span></div>}
-            {folderScreen==="list" && ((detail.invoices.length || detail.vehicle_sales?.length || detail.tracked_sales?.length || detail.part_sales?.length || detail.shipping_costs?.length) ? (
+            
+            <CustomerSalesFolders customer={detail} editable={editable} onHiddenChange={handleFolderedSales} onViewChange={handleFolderScreen} onSelectionChange={handleFolderSelection} controlsTarget={folderControlsRef.current} />
+            {invoiceRows!==null&&folderScreen==="list"&&<div className="mb-2 flex items-center justify-between gap-2"><label className="text-sm"><input type="checkbox" disabled={invoiceBusy} checked={invoiceRows.length>0&&invoiceSelected.length===invoiceRows.length} onChange={e=>selectInvoice(e.target.checked?invoiceRows.map(r=>r.key):[])}/> Select All</label><span className="text-xs">{invoiceSelected.length} Selected</span></div>}
+            {(folderScreen==="list"||folderScreen==="select") && ((detail.invoices.length || detail.vehicle_sales?.length || detail.tracked_sales?.length || detail.part_sales?.length || detail.shipping_costs?.length) ? (
               <div className="space-y-2">
                 {detail.invoices.filter(invoiceMatches).map((i) => (
                   <div key={i.id} data-testid={`cust-invoice-${i.id}`} className="rounded-sm border border-border p-2 text-sm">
@@ -379,6 +389,7 @@ export default function Customers() {
                     <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-semibold text-white">Shipping Cost · {sh.date}</span><span className="font-semibold">{money(sh.amount)}</span></div>
                     <div className="mt-1 text-xs text-muted-foreground">Container: {sh.container_number} · Invoice/BL: {sh.invoice_number || "—"}</div>
                     {sh.note && <div className="text-xs text-muted-foreground">{sh.note}</div>}
+                    {folderScreen==="select"&&invoiceTick("shipping_cost",sh.id)}
                   </div>
                 ))}
                 {salesNeedle &&
@@ -393,9 +404,9 @@ export default function Customers() {
                   )}
               </div>
             ) : <div className="text-sm text-muted-foreground">{t("no_data")}</div>)}
-            {invoiceRows!==null&&<div className="mt-3 space-y-2 rounded-sm border border-border p-3"><div className="flex justify-between"><span>Selected Total</span><b className="gold-text">{money(invoiceRows.filter(r=>invoiceSelected.includes(r.key)).reduce((n,r)=>n+Number(r.gross||0),0))}</b></div><div className="flex flex-wrap gap-2"><Btn disabled={invoiceBusy||!invoiceSelected.length} onClick={createSelectedInvoice}>Create Invoice ({invoiceSelected.length})</Btn><Statement party={detail} rows={invoiceRows}/><Btn variant="dark" disabled={invoiceBusy} onClick={resetInvoice}>Cancel</Btn></div></div>}
-            <h4 className="mb-2 mt-4 font-head font-bold gold-text">{t("payments")}</h4>
-            {detail.payments.length ? detail.payments.map((p) => {
+            {invoiceRows!==null&&folderScreen==="list"&&<div className="mt-3 space-y-2 rounded-sm border border-border p-3"><div className="flex justify-between"><span>Selected Total</span><b className="gold-text">{money(invoiceRows.filter(r=>invoiceSelected.includes(r.key)).reduce((n,r)=>n+Number(r.gross||0),0))}</b></div><div className="flex flex-wrap gap-2"><Btn disabled={invoiceBusy||!invoiceSelected.length} onClick={createSelectedInvoice}>Create Invoice ({invoiceSelected.length})</Btn><Statement party={detail} rows={invoiceRows}/><Btn variant="dark" disabled={invoiceBusy} onClick={resetInvoice}>Cancel</Btn></div></div>}
+            {folderScreen==="list"&&<h4 className="mb-2 mt-4 font-head font-bold gold-text">{t("payments")}</h4>}
+            {folderScreen==="list"&&(detail.payments.length ? detail.payments.map((p) => {
               const inv = (detail.invoices || []).find((i) => i.id === p.invoice_id);
               return <div key={p.id} className="flex justify-between gap-3 border-b border-border py-1.5 text-sm">
                 <span>{(p.date || p.created_at || "").slice(0, 10)} · {t(p.method || "cash")}{inv ? ` · ${inv.invoice_number}` : ""} {p.is_advance ? `(${t("advance")})` : ""}</span>
@@ -404,7 +415,7 @@ export default function Customers() {
                   <Btn variant="ghost" data-testid={`customer-delete-payment-${p.id}`} onClick={() => deletePayment(p)}><Trash2 size={14} className="text-red-400"/>{t("delete")}</Btn>
                 </>}</div>
               </div>;
-            }) : <div className="text-sm text-muted-foreground">{t("no_data")}</div>}
+            }) : <div className="text-sm text-muted-foreground">{t("no_data")}</div>)}
           </div>
         )}
       </Modal>
