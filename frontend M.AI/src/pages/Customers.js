@@ -1,4 +1,5 @@
 import { TaxId, Statement, readDocument } from "@/components/TradingDocuments";
+import CustomerSalesFolders from "@/components/CustomerSalesFolders";
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import { api, apiError } from "@/lib/api";
 import NameSuggestInput from "@/components/NameSuggestInput";
@@ -31,6 +32,9 @@ export default function Customers() {
   const [savingPayment, setSavingPayment] = useState(false);
   const paymentBusyRef = useRef(false);
   const [salesSearch, setSalesSearch] = useState("");
+  const [folderedSales, setFolderedSales] = useState(new Set());
+  const handleFolderedSales = useCallback((keys) => setFolderedSales(keys), []);
+  const saleNotFoldered=(type,id)=>!folderedSales.has(type+":"+id);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const editable = can("customers.edit");
@@ -41,7 +45,7 @@ export default function Customers() {
   const [invoiceBusy,setInvoiceBusy]=useState(false);
   const invoiceLock=useRef(false), invoiceRequest=useRef(""), invoiceSession=useRef(0);
   const resetInvoice=()=>{invoiceSession.current++;setInvoiceRows(null);setInvoiceSelected([]);};
-  const closeDetail=()=>{if(invoiceLock.current)return;resetInvoice();setDetail(null);};
+  const closeDetail=()=>{if(invoiceLock.current)return;resetInvoice();setFolderedSales(new Set());setDetail(null);};
   async function toggleInvoice(){
     if(invoiceLock.current)return;
     if(invoiceRows!==null){resetInvoice();return;}
@@ -91,19 +95,19 @@ export default function Customers() {
     return values.flat(Infinity).filter((v) => v !== null && v !== undefined)
       .map((v) => String(v).toLowerCase()).join(" ").includes(salesNeedle);
   };
-  const invoiceMatches = (i) => matchesSalesSearch(
+  const invoiceMatches = (i) => saleNotFoldered("invoice",i.id) && matchesSalesSearch(
     i.invoice_number, i.sale_date, i.created_at,
     (i.items || []).map((it) => [
       it.item_name, it.description, it.chassis_number, it.engine_number,
       it.part_name, it.category, it.part_number
     ])
   );
-  const trackedMatches = (ts) => matchesSalesSearch(
+  const trackedMatches = (ts) => saleNotFoldered("tracked_sale",ts.id) && matchesSalesSearch(
     ts.name, ts.part_type, ts.engine_code, ts.engine_number,
     ts.chassis_number, ts.invoice_number, ts.sale_date
   );
-  const shippingMatches = (sh) => matchesSalesSearch(sh.date, sh.container_number, sh.invoice_number, sh.note);
-  const partSaleMatches = (ps) => matchesSalesSearch(
+  const shippingMatches = (sh) => saleNotFoldered("shipping_cost",sh.id) && matchesSalesSearch(sh.date, sh.container_number, sh.invoice_number, sh.note);
+  const partSaleMatches = (ps) => saleNotFoldered("part_sale",ps.id) && matchesSalesSearch(
     ps.part_name, ps.category, ps.chassis_number, ps.engine_number,
     ps.part_number, ps.invoice_number, ps.date
   );
@@ -308,6 +312,7 @@ export default function Customers() {
                 {salesSearch && <button type="button" onClick={() => setSalesSearch("")} className="text-xs text-muted-foreground hover:text-white">×</button>}
               </div>
             </div>
+            <CustomerSalesFolders customer={detail} editable={editable} onHiddenChange={handleFolderedSales} />
             {invoiceRows!==null&&<div className="mb-2 flex items-center justify-between gap-2"><label className="text-sm"><input type="checkbox" disabled={invoiceBusy} checked={invoiceRows.length>0&&invoiceSelected.length===invoiceRows.length} onChange={e=>selectInvoice(e.target.checked?invoiceRows.map(r=>r.key):[])}/> Select All</label><span className="text-xs">{invoiceSelected.length} Selected</span></div>}
             {(detail.invoices.length || detail.vehicle_sales?.length || detail.tracked_sales?.length || detail.part_sales?.length || detail.shipping_costs?.length) ? (
               <div className="space-y-2">
@@ -339,7 +344,7 @@ export default function Customers() {
                     {canReceive && i.balance > 0 && <div className="mt-2 flex justify-end"><Btn variant="dark" data-testid={`receive-invoice-${i.id}`} onClick={() => openPayment(i)}>{t("receive_payment")}</Btn></div>}
                   </div>
                 ))}
-                {(detail.vehicle_sales || []).filter(v=>matchesSalesSearch(v.vehicle_name,v.chassis_number,v.engine_number,v.sale_date)).map(v=><div key={v.id} className="rounded-sm border border-border p-2 text-sm"><div className="flex justify-between gap-2"><b>{v.vehicle_name || v.chassis_number}</b><span>{money(v.sale_price)}</span>{invoiceTick("vehicle_sale",v.id)}</div><div className="text-xs text-muted-foreground">{v.sale_date} · {v.chassis_number}</div><div className="flex justify-between"><span>{t("paid")}: {money(displayPaid("vehicle_sale",v.id,v.amount_received||0))}</span><Badge tone={displayBalance("vehicle_sale",v.id,v.sale_price,v.balance_due||0)>0?"red":"green"}>{money(displayBalance("vehicle_sale",v.id,v.sale_price,v.balance_due||0))}</Badge></div></div>)}
+                {(detail.vehicle_sales || []).filter(v=>saleNotFoldered("vehicle_sale",v.id)&&matchesSalesSearch(v.vehicle_name,v.chassis_number,v.engine_number,v.sale_date)).map(v=><div key={v.id} className="rounded-sm border border-border p-2 text-sm"><div className="flex justify-between gap-2"><b>{v.vehicle_name || v.chassis_number}</b><span>{money(v.sale_price)}</span>{invoiceTick("vehicle_sale",v.id)}</div><div className="text-xs text-muted-foreground">{v.sale_date} · {v.chassis_number}</div><div className="flex justify-between"><span>{t("paid")}: {money(displayPaid("vehicle_sale",v.id,v.amount_received||0))}</span><Badge tone={displayBalance("vehicle_sale",v.id,v.sale_price,v.balance_due||0)>0?"red":"green"}>{money(displayBalance("vehicle_sale",v.id,v.sale_price,v.balance_due||0))}</Badge></div></div>)}
                 {(detail.tracked_sales || []).filter(trackedMatches).map((ts) => (
                   <div key={ts.id} data-testid={`cust-tracked-${ts.id}`} className="rounded-sm border border-border p-2 text-sm">
                     <div className="flex items-center justify-between gap-2">
@@ -376,7 +381,7 @@ export default function Customers() {
                 ))}
                 {salesNeedle &&
                   !detail.invoices.some(invoiceMatches) &&
-                  !(detail.vehicle_sales || []).some(v=>matchesSalesSearch(v.vehicle_name,v.chassis_number,v.engine_number,v.sale_date)) &&
+                  !(detail.vehicle_sales || []).some(v=>saleNotFoldered("vehicle_sale",v.id)&&matchesSalesSearch(v.vehicle_name,v.chassis_number,v.engine_number,v.sale_date)) &&
                   !(detail.tracked_sales || []).some(trackedMatches) &&
                   !(detail.part_sales || []).some(partSaleMatches) &&
                   !(detail.shipping_costs || []).some(shippingMatches) && (
