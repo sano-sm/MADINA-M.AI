@@ -309,8 +309,13 @@ export default function Vehicles() {
   const columns = [
     { label: t("date"), render: (v) => (v.purchase_date || "").slice(0, 10) || "—" },
     { label: t("vehicle_name"), render: (v) => v.vehicle_name || `${v.make || ""} ${v.model || ""}`.trim() || "—" },
-    { label: t("chassis"), cell: "font-mono text-[var(--gold)]", render: (v) => v.chassis_number },
-    { label: t("from_label"), render: (v) => v.supplier || "—" },
+    { label: t("chassis"), cell: "whitespace-nowrap font-mono text-[var(--gold)]", render: (v) => (
+      <>
+        {v.chassis_number?.slice(0, 15)}
+        {v.chassis_number?.length > 15 && <><br />{v.chassis_number.slice(15)}</>}
+      </>
+    ) },
+    { label: t("from_label"), align: "end", render: (v) => v.supplier || "—" },
     { label: t("purchase_price"), align: "end", render: (v) => money(v.purchase_price) },
     { label: t("status"), render: (v) => <Badge tone={statusTone[v.status]}>{category(v) === "completed" ? "Recovery Completed" : statusLabel(v.status)}</Badge> },
     { label: "", render: (v) => <span title="Purchase company" className="inline-flex min-w-[34px] justify-center rounded border border-[var(--gold)]/35 bg-[var(--gold)]/10 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-[var(--gold)]">{v.purchase_company || "MTC"}</span> },
