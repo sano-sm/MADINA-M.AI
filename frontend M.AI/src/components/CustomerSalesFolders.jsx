@@ -1,7 +1,7 @@
 import React, {useEffect, useMemo, useState} from "react";
 import {api, apiError} from "@/lib/api";
 import {toast} from "sonner";
-import {Folder, FolderOpen, Plus, Save, ArrowLeft, X, Trash2} from "lucide-react";
+import {Folder, FolderOpen, ArrowLeft, X, Trash2} from "lucide-react";
 
 const dateNow = () => { const d=new Date(); return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-"); };
 const keyFor = (e) => e.sale_type + ":" + e.sale_id;
@@ -13,7 +13,7 @@ const unpack = (detail) => [
   ...(detail?.shipping_costs || []).map(x=>({sale_type:"shipping_cost",sale_id:x.id,date:x.date||"",name:"Shipping Cost",extra:x.container_number||"",amount:x.amount}))
 ].sort((a,b)=>String(b.date).localeCompare(String(a.date)));
 
-export default function CustomerSalesFolders({customer,editable,onHiddenChange,onViewChange}) {
+export default function CustomerSalesFolders({customer,editable,onHiddenChange,onViewChange,controlsOnly=false,contentOnly=false}) {
   const [folders,setFolders]=useState([]);
   const [view,setView]=useState("list");
   const [active,setActive]=useState(null);
@@ -64,15 +64,17 @@ export default function CustomerSalesFolders({customer,editable,onHiddenChange,o
     try{const {data}=await api.put(base+"/"+encodeURIComponent(f.id),{title:f.title,folder_date:f.folder_date,container_number:f.container_number,notes:f.notes,items,saved:f.saved});setFolders(x=>x.map(a=>a.id===f.id?data:a));setActive(data);}
     catch(e){toast.error(apiError(e));}
   };
-  const folderButtons="h-9 min-w-[86px] rounded-sm border border-[var(--gold)]/60 px-3 text-xs font-bold text-white hover:bg-white/10";
+  const folderButtons="min-h-8 rounded-sm border border-[var(--gold)]/60 px-3 text-xs font-bold text-white hover:bg-white/10";
+  const titleButtons="flex h-[19px] w-[51px] shrink-0 items-center justify-center rounded-[2px] border border-[var(--gold)]/60 px-1 text-[11px] font-semibold leading-none text-white hover:bg-white/10 disabled:opacity-50";
   const foldersToShow=folders.filter(f=>f.saved);
   const selectable=entries.filter(e=>!occupied.has(keyFor(e))||draft?.items.some(x=>keyFor(x)===keyFor(e)));
   const filtered=selectable.filter(e=>[e.name,e.extra,e.date].join(" ").toLowerCase().includes(needle.toLowerCase()));
+  if(controlsOnly) return <div data-testid="customer-sales-folder-controls" className="flex shrink-0 items-center gap-1.5">
+    {editable&&<button type="button" aria-label="Create sales folder" data-testid="create-sales-folder" className={titleButtons} disabled={busy} onClick={startNew}>+</button>}
+    <button type="button" aria-label="Save and open sales folders" data-testid="open-saved-folders" className={titleButtons} disabled={busy} onClick={()=>{setActive(null);if(editable&&folders.some(f=>!f.saved))saveAll();else setView("saved");}}>Save</button>
+  </div>;
+  if(contentOnly&&view==="list"&&!folders.some(x=>!x.saved))return null;
   return <section data-testid="customer-sales-folders" className="mb-3">
-    {view==="list"&&<div className="flex flex-wrap items-center gap-2">
-      {editable&&<button data-testid="create-sales-folder" className={folderButtons} onClick={startNew}><Plus size={14} className="inline"/> +</button>}
-      <button data-testid="open-saved-folders" className={folderButtons} disabled={busy} onClick={()=>{setActive(null);if(editable&&folders.some(f=>!f.saved))saveAll();else setView("saved");}}><Folder size={14} className="mr-1 inline"/> Save ({folders.filter(f=>f.saved).length})</button>
-    </div>}
     {view!=="list"&&<div className="mb-3 flex items-center gap-2"><button className={folderButtons} onClick={()=>{setView("list");setActive(null);setDraft(null);}}><ArrowLeft size={14} className="mr-1 inline"/> Back</button><strong className="text-sm text-[var(--gold)]">{view==="saved"?"Saved Folders":view==="edit"?"Edit Folder":"Folders"}</strong></div>}
     {view==="list"&&folders.filter(f=>!f.saved).map(f=><button key={f.id} className="my-2 flex w-full items-center gap-3 rounded-sm border border-border p-3 text-left text-sm" onClick={()=>{setActive(f);setView("folder");}}><Folder size={21}/><span className="flex-1">{f.title} {f.container_number&&" · "+f.container_number}</span><span>{f.items?.length||0}</span></button>)}
     {view==="saved"&&!active&&<div className="space-y-2 rounded-sm border border-border p-3">
