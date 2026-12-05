@@ -86,7 +86,10 @@ export default function CustomerSalesFolders({customer,editable,onHiddenChange,o
     </div>}
     {(view==="folder"||(view==="saved"&&active))&&active&&<div className="rounded-sm border border-border p-3" data-testid="opened-sales-folder">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2"><FolderOpen size={22}/><div><b>{active.title}</b><div className="text-xs text-muted-foreground">{active.folder_date} {active.container_number&&" · "+active.container_number}</div></div></div>
-        <div className="flex gap-2">{editable&&<button className={folderButtons} onClick={()=>startAdd(active)}>+</button><button className={folderButtons} onClick={()=>startEdit(active)}>Edit</button>}{editable&&<button className={folderButtons} onClick={()=>dropFolder(active)}><Trash2 size={14} className="inline"/></button>}<button className={folderButtons} onClick={()=>{setActive(null);setView(active.saved?"saved":"list");}}><X size={14} className="inline"/> Close</button></div>
+        <div className="flex gap-2">{editable && <>
+          <button className={folderButtons} onClick={()=>startAdd(active)}>+</button>
+          <button className={folderButtons} onClick={()=>startEdit(active)}>Edit</button>
+        </>}{editable&&<button className={folderButtons} onClick={()=>dropFolder(active)}><Trash2 size={14} className="inline"/></button>}<button className={folderButtons} onClick={()=>{setActive(null);setView(active.saved?"saved":"list");}}><X size={14} className="inline"/> Close</button></div>
       </div>
       {active.notes&&<p className="mb-3 text-xs text-muted-foreground">{active.notes}</p>}
       {(active.items||[]).map(x=>{const e=entryMap.get(keyFor(x));return <div key={keyFor(x)} className="mb-2 flex items-center gap-2 rounded-sm border border-border p-2 text-sm"><span className="min-w-0 flex-1"><b>{e?.name||"Sale no longer available"}</b><span className="block text-xs text-muted-foreground">{e?.date} · {e?.extra}</span></span>{e?.amount!=null&&<span className="shrink-0 font-semibold">{Number(e.amount).toLocaleString("ja-JP",{style:"currency",currency:"JPY",maximumFractionDigits:0})}</span>}{editable&&<button className="shrink-0 rounded-sm border border-border px-2 py-1 text-xs" onClick={()=>removeFromFolder(active,x)}>Remove</button>}</div>})}
