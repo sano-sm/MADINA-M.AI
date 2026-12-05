@@ -33,6 +33,8 @@ export default function Customers() {
   const paymentBusyRef = useRef(false);
   const [salesSearch, setSalesSearch] = useState("");
   const [folderedSales, setFolderedSales] = useState(new Set());
+  const [folderScreen,setFolderScreen] = useState("list");
+  const handleFolderScreen = useCallback((screen) => setFolderScreen(screen), []);
   const handleFolderedSales = useCallback((keys) => setFolderedSales(keys), []);
   const saleNotFoldered=(type,id)=>!folderedSales.has(type+":"+id);
   const [saving, setSaving] = useState(false);
@@ -45,7 +47,7 @@ export default function Customers() {
   const [invoiceBusy,setInvoiceBusy]=useState(false);
   const invoiceLock=useRef(false), invoiceRequest=useRef(""), invoiceSession=useRef(0);
   const resetInvoice=()=>{invoiceSession.current++;setInvoiceRows(null);setInvoiceSelected([]);};
-  const closeDetail=()=>{if(invoiceLock.current)return;resetInvoice();setFolderedSales(new Set());setDetail(null);};
+  const closeDetail=()=>{if(invoiceLock.current)return;resetInvoice();setFolderedSales(new Set());setFolderScreen("list");setDetail(null);};
   async function toggleInvoice(){
     if(invoiceLock.current)return;
     if(invoiceRows!==null){resetInvoice();return;}
@@ -312,9 +314,9 @@ export default function Customers() {
                 {salesSearch && <button type="button" onClick={() => setSalesSearch("")} className="text-xs text-muted-foreground hover:text-white">×</button>}
               </div>
             </div>
-            <CustomerSalesFolders customer={detail} editable={editable} onHiddenChange={handleFolderedSales} />
+            <CustomerSalesFolders customer={detail} editable={editable} onHiddenChange={handleFolderedSales} onViewChange={handleFolderScreen} />
             {invoiceRows!==null&&<div className="mb-2 flex items-center justify-between gap-2"><label className="text-sm"><input type="checkbox" disabled={invoiceBusy} checked={invoiceRows.length>0&&invoiceSelected.length===invoiceRows.length} onChange={e=>selectInvoice(e.target.checked?invoiceRows.map(r=>r.key):[])}/> Select All</label><span className="text-xs">{invoiceSelected.length} Selected</span></div>}
-            {(detail.invoices.length || detail.vehicle_sales?.length || detail.tracked_sales?.length || detail.part_sales?.length || detail.shipping_costs?.length) ? (
+            {folderScreen==="list" && ((detail.invoices.length || detail.vehicle_sales?.length || detail.tracked_sales?.length || detail.part_sales?.length || detail.shipping_costs?.length) ? (
               <div className="space-y-2">
                 {detail.invoices.filter(invoiceMatches).map((i) => (
                   <div key={i.id} data-testid={`cust-invoice-${i.id}`} className="rounded-sm border border-border p-2 text-sm">
@@ -390,7 +392,7 @@ export default function Customers() {
                     </div>
                   )}
               </div>
-            ) : <div className="text-sm text-muted-foreground">{t("no_data")}</div>}
+            ) : <div className="text-sm text-muted-foreground">{t("no_data")}</div>)}
             {invoiceRows!==null&&<div className="mt-3 space-y-2 rounded-sm border border-border p-3"><div className="flex justify-between"><span>Selected Total</span><b className="gold-text">{money(invoiceRows.filter(r=>invoiceSelected.includes(r.key)).reduce((n,r)=>n+Number(r.gross||0),0))}</b></div><div className="flex flex-wrap gap-2"><Btn disabled={invoiceBusy||!invoiceSelected.length} onClick={createSelectedInvoice}>Create Invoice ({invoiceSelected.length})</Btn><Statement party={detail} rows={invoiceRows}/><Btn variant="dark" disabled={invoiceBusy} onClick={resetInvoice}>Cancel</Btn></div></div>}
             <h4 className="mb-2 mt-4 font-head font-bold gold-text">{t("payments")}</h4>
             {detail.payments.length ? detail.payments.map((p) => {
