@@ -21,6 +21,7 @@ export default function CustomerSalesFolders({customer,editable,onHiddenChange,o
   const [draft,setDraft]=useState(null);
   const [busy,setBusy]=useState(false);
   const [returnView,setReturnView]=useState("list");
+  const [loaded,setLoaded]=useState(false);
   const entries=useMemo(()=>unpack(customer),[customer]);
   const entryMap=useMemo(()=>new Map(entries.map(x=>[keyFor(x),x])),[entries]);
   const occupied=useMemo(()=>new Set(folders.flatMap(f=>(f.items||[]).map(keyFor))),[folders]);
@@ -30,20 +31,20 @@ export default function CustomerSalesFolders({customer,editable,onHiddenChange,o
   useEffect(()=>{onSelectionChange?.(view==="select" && draft ? {selected:draft.items||[],busy,onToggle:toggleFromHistory,onSave:store,onCancel:cancelEdit} : null);});
   useEffect(()=>{
     let live=true;
-    setFolders([]);setView("list");setActive(null);setDraft(null);
+    setFolders([]);setLoaded(false);setView("list");setActive(null);setDraft(null);
     if(customer?.id) api.get("/customers/"+encodeURIComponent(customer.id)+"/sales-folders")
-      .then(r=>{if(live)setFolders(r.data||[]);}).catch(e=>{if(live)toast.error(apiError(e));});
+      .then(r=>{if(live){setFolders(r.data||[]);setLoaded(true);}}).catch(e=>{if(live){setLoaded(false);toast.error(apiError(e));}});
     return()=>{live=false;};
   },[customer?.id]);
   if(!customer)return null;
   const base="/customers/"+encodeURIComponent(customer.id)+"/sales-folders";
-  const startNew=()=>{setActive(null);setReturnView("list");setDraft({title:dateNow(),folder_date:dateNow(),container_number:"",notes:"",items:[],saved:true});setView("edit");setNeedle("");};
-  const startEdit=f=>{setActive(f);setReturnView(f.saved?"saved":"folder");setDraft({...f,items:[...(f.items||[])]});setView("edit");setNeedle("");};
-  const startAdd=f=>{setActive(f);setReturnView(f.saved?"saved":"folder");setDraft({...f,items:[...(f.items||[])]});setView("select");setNeedle("");};
+  const startNew=()=>{setActive(null);setReturnView("list");setDraft({title:dateNow(),folder_date:dateNow(),container_number:"",notes:"",items:[],saved:true});setView("edit");};
+  const startEdit=f=>{setActive(f);setReturnView(f.saved?"saved":"folder");setDraft({...f,items:[...(f.items||[])]});setView("edit");};
+  const startAdd=f=>{setActive(f);setReturnView(f.saved?"saved":"folder");setDraft({...f,items:[...(f.items||[])]});setView("select");};
   const cancelEdit=()=>{setDraft(null);setView(returnView);};
   const toggleFromHistory=(type,id)=>setDraft(f=>f?({...f,items:(f.items||[]).some(x=>x.sale_type===type&&x.sale_id===id)?f.items.filter(x=>!(x.sale_type===type&&x.sale_id===id)):[...f.items,{sale_type:type,sale_id:id}]}):f);
   const store=async()=>{
-    if(!draft||busy)return;setBusy(true);
+    if(!draft||busy||!loaded||!(draft.items||[]).length)return;setBusy(true);
     try{
       const payload={title:draft.title,folder_date:draft.folder_date,container_number:draft.container_number,notes:draft.notes,items:draft.items,saved:!!draft.saved};
       const r=draft.id?await api.put(base+"/"+encodeURIComponent(draft.id),payload):await api.post(base,payload);
@@ -72,8 +73,8 @@ export default function CustomerSalesFolders({customer,editable,onHiddenChange,o
   const foldersToShow=folders.filter(f=>f.saved);
 
   const controls=<div data-testid="customer-sales-folder-controls" className="flex shrink-0 items-center gap-1.5">
-    {editable&&<button type="button" aria-label="Create sales folder" data-testid="create-sales-folder" className={titleButtons} disabled={busy} onClick={startNew}>+</button>}
-    <button type="button" aria-label="Save and open sales folders" data-testid="open-saved-folders" className={titleButtons} disabled={busy} onClick={()=>{setActive(null);if(editable&&folders.some(f=>!f.saved))saveAll();else setView("saved");}}>Save</button>
+    {editable&&<button type="button" aria-label="Create sales folder" data-testid="create-sales-folder" className={titleButtons} disabled={busy||!loaded} onClick={startNew}>+</button>}
+    <button type="button" aria-label="Save and open sales folders" data-testid="open-saved-folders" className={titleButtons} disabled={busy||!loaded} onClick={()=>{setActive(null);if(editable&&folders.some(f=>!f.saved))saveAll();else setView("saved");}}>Save</button>
   </div>;
   return <>{controlsTarget&&createPortal(controls,controlsTarget)}<section data-testid="customer-sales-folders" className="mb-3">
     {view!=="list"&&<div className="mb-3 flex items-center justify-between gap-2"><button type="button" className={folderButtons} onClick={()=>{if(view==="edit"||view==="select"){cancelEdit();return;}if(active){setActive(null);setView(active.saved?"saved":"list");return;}setView("list");}}><ArrowLeft size={14} className="mr-1 inline"/> Back</button><strong className="text-sm text-[var(--gold)]">{view==="saved"?(active?"Folder Details":"Saved Folders"):view==="select"?"Select Sales History":view==="edit"?"New / Edit Folder":"Folder Details"}</strong><button type="button" aria-label="Close folder view" className={folderButtons} onClick={()=>{if(view==="edit"||view==="select"){cancelEdit();return;}if(active){setActive(null);setView(active.saved?"saved":"list");return;}setView("list");}}><X size={14}/></button></div>}
