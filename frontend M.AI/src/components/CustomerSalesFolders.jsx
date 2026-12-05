@@ -3,7 +3,7 @@ import {api, apiError} from "@/lib/api";
 import {toast} from "sonner";
 import {Folder, FolderOpen, Plus, Save, ArrowLeft, X, Trash2} from "lucide-react";
 
-const dateNow = () => new Date().toLocaleDateString("en-CA");
+const dateNow = () => { const d=new Date(); return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-"); };
 const keyFor = (e) => e.sale_type + ":" + e.sale_id;
 const unpack = (detail) => [
   ...(detail?.invoices || []).map(x => ({sale_type:"invoice",sale_id:x.id,date:x.sale_date||x.created_at||"",name:"Invoice "+(x.invoice_number||""),extra:(x.items||[]).map(i=>[i.item_name||i.description,i.chassis_number,i.engine_number].filter(Boolean).join(" · ")).join("; "),amount:x.total})),
@@ -13,7 +13,7 @@ const unpack = (detail) => [
   ...(detail?.shipping_costs || []).map(x=>({sale_type:"shipping_cost",sale_id:x.id,date:x.date||"",name:"Shipping Cost",extra:x.container_number||"",amount:x.amount}))
 ].sort((a,b)=>String(b.date).localeCompare(String(a.date)));
 
-export default function CustomerSalesFolders({customer,editable,onHiddenChange}) {
+export default function CustomerSalesFolders({customer,editable,onHiddenChange,onViewChange}) {
   const [folders,setFolders]=useState([]);
   const [view,setView]=useState("list");
   const [active,setActive]=useState(null);
@@ -24,6 +24,7 @@ export default function CustomerSalesFolders({customer,editable,onHiddenChange})
   const entryMap=useMemo(()=>new Map(entries.map(x=>[keyFor(x),x])),[entries]);
   const occupied=useMemo(()=>new Set(folders.flatMap(f=>(f.items||[]).map(keyFor))),[folders]);
   useEffect(()=>{onHiddenChange?.(occupied);},[occupied,onHiddenChange]);
+  useEffect(()=>{onViewChange?.(view);},[view,onViewChange]);
   useEffect(()=>{
     let live=true;
     setFolders([]);setView("list");setActive(null);setDraft(null);
@@ -64,14 +65,13 @@ export default function CustomerSalesFolders({customer,editable,onHiddenChange})
     catch(e){toast.error(apiError(e));}
   };
   const folderButtons="h-9 min-w-[86px] rounded-sm border border-[var(--gold)]/60 px-3 text-xs font-bold text-white hover:bg-white/10";
-  const foldersToShow=folders.filter(f=>!!f.saved===(view==="saved"));
+  const foldersToShow=folders.filter(f=>f.saved);
   const selectable=entries.filter(e=>!occupied.has(keyFor(e))||draft?.items.some(x=>keyFor(x)===keyFor(e)));
   const filtered=selectable.filter(e=>[e.name,e.extra,e.date].join(" ").toLowerCase().includes(needle.toLowerCase()));
   return <section data-testid="customer-sales-folders" className="mb-3">
     {view==="list"&&<div className="flex flex-wrap items-center gap-2">
       {editable&&<button data-testid="create-sales-folder" className={folderButtons} onClick={startNew}><Plus size={14} className="inline"/> +</button>}
-      <button data-testid="open-saved-folders" className={folderButtons} onClick={()=>{setView("saved");setActive(null);}}><Folder size={14} className="mr-1 inline"/> Save ({folders.filter(f=>f.saved).length})</button>
-      {editable&&folders.some(f=>!f.saved)&&<button className={folderButtons} disabled={busy} onClick={saveAll}><Save size={14} className="mr-1 inline"/> Save folders</button>}
+      <button data-testid="open-saved-folders" className={folderButtons} disabled={busy} onClick={()=>{setActive(null);if(editable&&folders.some(f=>!f.saved))saveAll();else setView("saved");}}><Folder size={14} className="mr-1 inline"/> Save ({folders.filter(f=>f.saved).length})</button>
     </div>}
     {view!=="list"&&<div className="mb-3 flex items-center gap-2"><button className={folderButtons} onClick={()=>{setView("list");setActive(null);setDraft(null);}}><ArrowLeft size={14} className="mr-1 inline"/> Back</button><strong className="text-sm text-[var(--gold)]">{view==="saved"?"Saved Folders":view==="edit"?"Edit Folder":"Folders"}</strong></div>}
     {view==="list"&&folders.filter(f=>!f.saved).map(f=><button key={f.id} className="my-2 flex w-full items-center gap-3 rounded-sm border border-border p-3 text-left text-sm" onClick={()=>{setActive(f);setView("folder");}}><Folder size={21}/><span className="flex-1">{f.title} {f.container_number&&" · "+f.container_number}</span><span>{f.items?.length||0}</span></button>)}
