@@ -48,7 +48,7 @@ current_company: ContextVar[str] = ContextVar("current_company", default=DEFAULT
 # Collections whose documents belong to exactly one company and must be isolated.
 PER_COMPANY_COLLECTIONS = {
     "deal_sheets", "deal_records",
-    "vehicles", "parts", "tracked_parts", "part_sales", "customers",
+    "vehicles", "parts", "tracked_parts", "part_sales", "customers", "customer_sales_folders",
     "invoices", "payments", "expenses", "employees", "salaries",
     "scrap_allocations", "shokubai_allocations", "small_sales", "audit_logs",
     "brokers", "broker_vehicles", "broker_payments", "loans", "loan_entries",
@@ -1793,6 +1793,9 @@ async def delete_part(pid: str, user: dict = Depends(require("parts.edit"))):
     await audit(user, "delete", "part", f"Deleted part {pid}")
     return {"ok": True}
 
+
+from customer_sales_folders import install_customer_sales_folders
+install_customer_sales_folders(api, sdb, require, current_company, audit)
 
 # ---------------- Customers ----------------
 async def customer_balance(cid: str) -> dict:
