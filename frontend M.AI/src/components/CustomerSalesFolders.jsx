@@ -13,18 +13,19 @@ const unpack = (detail) => [
   ...(detail?.shipping_costs || []).map(x=>({sale_type:"shipping_cost",sale_id:x.id,date:x.date||"",name:"Shipping Cost",extra:x.container_number||"",amount:x.amount}))
 ].sort((a,b)=>String(b.date).localeCompare(String(a.date)));
 
-export default function CustomerSalesFolders({customer,editable,onHiddenChange,onViewChange,controlsOnly=false,contentOnly=false}) {
+export default function CustomerSalesFolders({customer,editable,onHiddenChange,onViewChange,onSelectionChange,controlsOnly=false,contentOnly=false}) {
   const [folders,setFolders]=useState([]);
   const [view,setView]=useState("list");
   const [active,setActive]=useState(null);
   const [draft,setDraft]=useState(null);
   const [busy,setBusy]=useState(false);
-  const [needle,setNeedle]=useState("");
+  const [returnView,setReturnView]=useState("list");
   const entries=useMemo(()=>unpack(customer),[customer]);
   const entryMap=useMemo(()=>new Map(entries.map(x=>[keyFor(x),x])),[entries]);
   const occupied=useMemo(()=>new Set(folders.flatMap(f=>(f.items||[]).map(keyFor))),[folders]);
   useEffect(()=>{onHiddenChange?.(occupied);},[occupied,onHiddenChange]);
-  useEffect(()=>{onViewChange?.(view);},[view,onViewChange]);
+  useEffect(()=>{onViewChange?.(view==="select"?"select":view);},[view,onViewChange]);
+  useEffect(()=>{onSelectionChange?.(view==="select" && draft ? {selected:draft.items||[],busy,onToggle:toggleFromHistory,onSave:store,onCancel:cancelEdit} : null);});
   useEffect(()=>{
     let live=true;
     setFolders([]);setView("list");setActive(null);setDraft(null);
@@ -34,18 +35,18 @@ export default function CustomerSalesFolders({customer,editable,onHiddenChange,o
   },[customer?.id]);
   if(!customer)return null;
   const base="/customers/"+encodeURIComponent(customer.id)+"/sales-folders";
-  const changeItem=(entry,add)=>{
-    setDraft(f=>({...f,items:add?[...f.items,{sale_type:entry.sale_type,sale_id:entry.sale_id}]:f.items.filter(x=>keyFor(x)!==keyFor(entry))}));
-  };
-  const startNew=()=>{setDraft({title:dateNow(),folder_date:dateNow(),container_number:"",notes:"",items:[],saved:false});setView("edit");setNeedle("");};
-  const startEdit=f=>{setDraft({...f,items:[...(f.items||[])]});setView("edit");setNeedle("");};
+  const startNew=()=>{setActive(null);setReturnView("list");setDraft({title:dateNow(),folder_date:dateNow(),container_number:"",notes:"",items:[],saved:true});setView("edit");setNeedle("");};
+  const startEdit=f=>{setActive(f);setReturnView(f.saved?"saved":"folder");setDraft({...f,items:[...(f.items||[])]});setView("edit");setNeedle("");};
+  const startAdd=f=>{setActive(f);setReturnView(f.saved?"saved":"folder");setDraft({...f,items:[...(f.items||[])]});setView("select");setNeedle("");};
+  const cancelEdit=()=>{setDraft(null);setView(returnView);};
+  const toggleFromHistory=(type,id)=>setDraft(f=>f?({...f,items:(f.items||[]).some(x=>x.sale_type===type&&x.sale_id===id)?f.items.filter(x=>!(x.sale_type===type&&x.sale_id===id)):[...f.items,{sale_type:type,sale_id:id}]}):f);
   const store=async()=>{
     if(!draft||busy)return;setBusy(true);
     try{
       const payload={title:draft.title,folder_date:draft.folder_date,container_number:draft.container_number,notes:draft.notes,items:draft.items,saved:!!draft.saved};
       const r=draft.id?await api.put(base+"/"+encodeURIComponent(draft.id),payload):await api.post(base,payload);
       setFolders(prev=>[r.data,...prev.filter(x=>x.id!==r.data.id)].sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))));
-      setActive(r.data);setView(r.data.saved?"saved":"list");setDraft(null);toast.success("Folder saved");
+      setActive(r.data);setView("saved");setDraft(null);toast.success("Folder saved");
     }catch(e){toast.error(apiError(e));}finally{setBusy(false);}
   };
   const saveAll=async()=>{
@@ -67,22 +68,21 @@ export default function CustomerSalesFolders({customer,editable,onHiddenChange,o
   const folderButtons="min-h-8 rounded-sm border border-[var(--gold)]/60 px-3 text-xs font-bold text-white hover:bg-white/10";
   const titleButtons="flex h-[19px] w-[51px] shrink-0 items-center justify-center rounded-[2px] border border-[var(--gold)]/60 px-1 text-[11px] font-semibold leading-none text-white hover:bg-white/10 disabled:opacity-50";
   const foldersToShow=folders.filter(f=>f.saved);
-  const selectable=entries.filter(e=>!occupied.has(keyFor(e))||draft?.items.some(x=>keyFor(x)===keyFor(e)));
-  const filtered=selectable.filter(e=>[e.name,e.extra,e.date].join(" ").toLowerCase().includes(needle.toLowerCase()));
+
   if(controlsOnly) return <div data-testid="customer-sales-folder-controls" className="flex shrink-0 items-center gap-1.5">
     {editable&&<button type="button" aria-label="Create sales folder" data-testid="create-sales-folder" className={titleButtons} disabled={busy} onClick={startNew}>+</button>}
     <button type="button" aria-label="Save and open sales folders" data-testid="open-saved-folders" className={titleButtons} disabled={busy} onClick={()=>{setActive(null);if(editable&&folders.some(f=>!f.saved))saveAll();else setView("saved");}}>Save</button>
   </div>;
   if(contentOnly&&view==="list"&&!folders.some(x=>!x.saved))return null;
   return <section data-testid="customer-sales-folders" className="mb-3">
-    {view!=="list"&&<div className="mb-3 flex items-center gap-2"><button className={folderButtons} onClick={()=>{setView("list");setActive(null);setDraft(null);}}><ArrowLeft size={14} className="mr-1 inline"/> Back</button><strong className="text-sm text-[var(--gold)]">{view==="saved"?"Saved Folders":view==="edit"?"Edit Folder":"Folders"}</strong></div>}
+    {view!=="list"&&<div className="mb-3 flex items-center justify-between gap-2"><button type="button" className={folderButtons} onClick={()=>{if(view==="edit"||view==="select"){cancelEdit();return;}if(active){setActive(null);setView(active.saved?"saved":"list");return;}setView("list");}}><ArrowLeft size={14} className="mr-1 inline"/> Back</button><strong className="text-sm text-[var(--gold)]">{view==="saved"?(active?"Folder Details":"Saved Folders"):view==="select"?"Select Sales History":view==="edit"?"New / Edit Folder":"Folder Details"}</strong><button type="button" aria-label="Close folder view" className={folderButtons} onClick={()=>{if(view==="edit"||view==="select"){cancelEdit();return;}if(active){setActive(null);setView(active.saved?"saved":"list");return;}setView("list");}}><X size={14}/></button></div>}
     {view==="list"&&folders.filter(f=>!f.saved).map(f=><button key={f.id} className="my-2 flex w-full items-center gap-3 rounded-sm border border-border p-3 text-left text-sm" onClick={()=>{setActive(f);setView("folder");}}><Folder size={21}/><span className="flex-1">{f.title} {f.container_number&&" · "+f.container_number}</span><span>{f.items?.length||0}</span></button>)}
     {view==="saved"&&!active&&<div className="space-y-2 rounded-sm border border-border p-3">
       {foldersToShow.length?foldersToShow.map(f=><button key={f.id} data-testid={"saved-sales-folder-"+f.id} className="flex w-full items-center gap-3 rounded-sm border border-border p-3 text-left text-sm" onClick={()=>setActive(f)}><Folder size={22}/><span className="flex-1">{f.title} {f.container_number&&" · "+f.container_number}</span><span>{f.items?.length||0} items</span></button>):<p className="text-sm text-muted-foreground">No saved folders</p>}
     </div>}
     {(view==="folder"||(view==="saved"&&active))&&active&&<div className="rounded-sm border border-border p-3" data-testid="opened-sales-folder">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2"><FolderOpen size={22}/><div><b>{active.title}</b><div className="text-xs text-muted-foreground">{active.folder_date} {active.container_number&&" · "+active.container_number}</div></div></div>
-        <div className="flex gap-2">{editable&&<button className={folderButtons} onClick={()=>startEdit(active)}>Edit / Add</button>}{editable&&<button className={folderButtons} onClick={()=>dropFolder(active)}><Trash2 size={14} className="inline"/></button>}<button className={folderButtons} onClick={()=>{setActive(null);setView(active.saved?"saved":"list");}}><X size={14} className="inline"/> Close</button></div>
+        <div className="flex gap-2">{editable&&<button className={folderButtons} onClick={()=>startAdd(active)}>+</button><button className={folderButtons} onClick={()=>startEdit(active)}>Edit</button>}{editable&&<button className={folderButtons} onClick={()=>dropFolder(active)}><Trash2 size={14} className="inline"/></button>}<button className={folderButtons} onClick={()=>{setActive(null);setView(active.saved?"saved":"list");}}><X size={14} className="inline"/> Close</button></div>
       </div>
       {active.notes&&<p className="mb-3 text-xs text-muted-foreground">{active.notes}</p>}
       {(active.items||[]).map(x=>{const e=entryMap.get(keyFor(x));return <div key={keyFor(x)} className="mb-2 flex items-center gap-2 rounded-sm border border-border p-2 text-sm"><span className="min-w-0 flex-1"><b>{e?.name||"Sale no longer available"}</b><span className="block text-xs text-muted-foreground">{e?.date} · {e?.extra}</span></span>{editable&&<button className="shrink-0 rounded-sm border border-border px-2 py-1 text-xs" onClick={()=>removeFromFolder(active,x)}>Remove</button>}</div>})}
@@ -93,10 +93,9 @@ export default function CustomerSalesFolders({customer,editable,onHiddenChange,o
       <label className="block">Folder title<input className="mt-1 block w-full rounded-sm border border-border bg-transparent p-2" value={draft.title} maxLength={120} onChange={e=>setDraft(x=>({...x,title:e.target.value}))}/></label>
       <label className="block">Container number (optional)<input className="mt-1 block w-full rounded-sm border border-border bg-transparent p-2" value={draft.container_number} maxLength={100} onChange={e=>setDraft(x=>({...x,container_number:e.target.value}))}/></label>
       <label className="block">Notes (optional)<textarea className="mt-1 block w-full rounded-sm border border-border bg-transparent p-2" value={draft.notes} maxLength={1000} onChange={e=>setDraft(x=>({...x,notes:e.target.value}))}/></label>
-      <div className="font-semibold">Add items from this customer</div>
-      <input placeholder="Search vehicle, chassis, engine or parts" className="w-full rounded-sm border border-border bg-transparent p-2" value={needle} onChange={e=>setNeedle(e.target.value)}/>
-      <div className="max-h-72 space-y-1 overflow-y-auto">{filtered.map(e=>{const checked=draft.items.some(x=>keyFor(x)===keyFor(e));return <label key={keyFor(e)} className="flex items-center gap-2 rounded-sm border border-border p-2"><input type="checkbox" checked={checked} onChange={ev=>changeItem(e,ev.target.checked)}/><span className="flex-1">{e.name}<span className="block text-xs text-muted-foreground">{e.date} · {e.extra}</span></span></label>})}</div>
-      <div className="flex flex-wrap justify-end gap-2"><button className={folderButtons} onClick={()=>{setDraft(null);setView(active?.saved?"saved":"list");}}>Cancel</button><button data-testid="confirm-sales-folder" className={folderButtons} disabled={busy} onClick={store}>Save Folder ({draft.items.length})</button></div>
+      <div className="text-xs text-muted-foreground">Next, select vehicles, engines or parts using the existing Sales History tick marks. Invoice and payment records will not change.</div>
+      <div className="flex flex-wrap justify-end gap-2"><button className={folderButtons} onClick={cancelEdit}>Cancel</button><button data-testid="next-sales-folder" className={folderButtons} disabled={!draft.folder_date} onClick={()=>setView("select")}>Next: Select Items</button></div>
     </div>}
+    {view==="select"&&draft&&<div className="mb-3 flex items-center justify-between gap-2 rounded-sm border border-[var(--gold)]/50 p-3 text-sm"><span>Tick items in the Sales History below ({draft.items.length} selected).</span><div className="flex gap-2"><button className={folderButtons} onClick={cancelEdit}>Cancel</button><button data-testid="confirm-sales-folder" disabled={busy||!draft.items.length} className={folderButtons} onClick={store}>{busy?"Saving...":`Save Folder (${draft.items.length})`}</button></div></div>}
   </section>;
 }
