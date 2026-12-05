@@ -1,7 +1,6 @@
 import { TaxId, Statement, readDocument } from "@/components/TradingDocuments";
 import CustomerSalesFolders from "@/components/CustomerSalesFolders";
 import React, { useEffect, useState, useCallback, useRef } from "react";
-import { createPortal } from "react-dom";
 import { api, apiError } from "@/lib/api";
 import NameSuggestInput from "@/components/NameSuggestInput";
 import { useI18n } from "@/context/I18nContext";
@@ -53,7 +52,7 @@ export default function Customers() {
   const resetInvoice=()=>{invoiceSession.current++;setInvoiceRows(null);setInvoiceSelected([]);};
   const closeDetail=()=>{if(invoiceLock.current)return;if(folderScreen!=="list"){window.dispatchEvent(new Event("customer-sales-folder-back"));return;}resetInvoice();setFolderedSales(new Set());setFolderScreen("list");setFolderSelection(null);setDetail(null);};
   async function toggleInvoice(){
-    if(invoiceLock.current)return;
+    if(invoiceLock.current||folderScreen!=="list")return;
     if(invoiceRows!==null){resetInvoice();return;}
     const session=++invoiceSession.current;
     invoiceLock.current=true;setInvoiceBusy(true);
@@ -304,10 +303,10 @@ export default function Customers() {
                 <div key={k} className="card-surface rounded-sm p-3"><div className="text-xs text-muted-foreground">{t(k)}</div><div className="gold-text font-bold">{money(v)}</div></div>
               ))}
             </div>
-            <div className="mb-3 grid gap-2" style={{gridTemplateColumns:canReceive?"repeat(2,minmax(0,1fr))":"minmax(0,1fr)"}}>
+            {folderScreen==="list"&&<div className="mb-3 grid gap-2" style={{gridTemplateColumns:canReceive?"repeat(2,minmax(0,1fr))":"minmax(0,1fr)"}}>
               <div className="customer-top-action"><Btn variant={invoiceRows!==null?undefined:"dark"} disabled={invoiceBusy} onClick={toggleInvoice}>PDF / Invoice</Btn></div>
               {canReceive && <div className="customer-top-action"><Btn variant="dark" data-testid="customer-receive-payment" onClick={() => openPayment()}>REC. Payment</Btn></div>}
-            </div>
+            </div>}
             <style>{".customer-top-action{min-width:0}.customer-top-action > button{width:100%;min-width:0;height:48px;box-sizing:border-box;padding:6px 4px;justify-content:center;text-align:center;white-space:normal;font-size:clamp(11px,3.5vw,14px);line-height:1.2}"}</style>
             <div className="mb-2 flex min-w-0 flex-col gap-1.5">
               <div className="flex min-w-0 items-center justify-between gap-2"><h4 className="font-head font-bold gold-text">{t("sales_history")}</h4><span ref={folderControlsRef} className="flex shrink-0 items-center"/></div>
