@@ -28,7 +28,9 @@ export default function CustomerSalesFolders({customer,editable,onHiddenChange,o
   useEffect(()=>{onHiddenChange?.(occupied);},[occupied,onHiddenChange]);
   useEffect(()=>{const back=()=>{if(view==="edit"||view==="select"){cancelEdit();return;}if(active){setActive(null);setView(active.saved?"saved":"list");return;}setView("list");};window.addEventListener("customer-sales-folder-back",back);return()=>window.removeEventListener("customer-sales-folder-back",back);});
   useEffect(()=>{onViewChange?.(view);},[view,onViewChange]);
-  useEffect(()=>{onSelectionChange?.(view==="select" && draft ? {selected:draft.items||[],busy,onToggle:toggleFromHistory,onSave:store,onCancel:cancelEdit} : null);});
+  // Notify the parent only when selection data changes, not on every render.
+  // An unconditional callback here causes a parent/child render loop.
+  useEffect(()=>{onSelectionChange?.(view==="select" && draft ? {selected:draft.items||[],busy,onToggle:toggleFromHistory,onSave:store,onCancel:cancelEdit} : null);},[view,draft,busy,onSelectionChange]);
   useEffect(()=>{
     let live=true;
     setFolders([]);setLoaded(false);setView("list");setActive(null);setDraft(null);
