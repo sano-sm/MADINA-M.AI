@@ -35,7 +35,8 @@ export default function Customers() {
   const [folderedSales, setFolderedSales] = useState(new Set());
   const [folderScreen,setFolderScreen] = useState("list");
   const [folderSelection,setFolderSelection] = useState(null);
-  const folderControlsRef=useRef(null);
+  // Callback ref ensures the portal target exists before mounting header controls.
+  const [folderControlsTarget,setFolderControlsTarget]=useState(null);
   const handleFolderScreen = useCallback((screen) => setFolderScreen(screen), []);
   const handleFolderSelection = useCallback((selection) => setFolderSelection(selection), []);
   const handleFolderedSales = useCallback((keys) => setFolderedSales(keys), []);
@@ -309,7 +310,7 @@ export default function Customers() {
             </div>}
             <style>{".customer-top-action{min-width:0}.customer-top-action > button{width:100%;min-width:0;height:48px;box-sizing:border-box;padding:6px 4px;justify-content:center;text-align:center;white-space:normal;font-size:clamp(11px,3.5vw,14px);line-height:1.2}"}</style>
             <div className="mb-2 flex min-w-0 flex-col gap-1.5">
-              <div className="flex min-w-0 items-center justify-between gap-2"><h4 className="font-head font-bold gold-text">{t("sales_history")}</h4><span ref={folderControlsRef} className="flex shrink-0 items-center"/></div>
+              <div className="flex min-w-0 items-center justify-between gap-2"><h4 className="font-head font-bold gold-text">{t("sales_history")}</h4><span ref={setFolderControlsTarget} className="flex shrink-0 items-center"/></div>
               <div className="flex w-full min-w-0 items-center gap-2 rounded-sm border border-border bg-[var(--surface-2)] px-3 py-2">
                 <Search size={14} className="shrink-0 text-muted-foreground" />
                 <input
@@ -323,7 +324,7 @@ export default function Customers() {
               </div>
             </div>
             
-            <CustomerSalesFolders customer={detail} editable={editable} onHiddenChange={handleFolderedSales} onViewChange={handleFolderScreen} onSelectionChange={handleFolderSelection} controlsTarget={folderControlsRef.current} />
+            <CustomerSalesFolders customer={detail} editable={editable} onHiddenChange={handleFolderedSales} onViewChange={handleFolderScreen} onSelectionChange={handleFolderSelection} controlsTarget={folderControlsTarget} />
             {invoiceRows!==null&&folderScreen==="list"&&<div className="mb-2 flex items-center justify-between gap-2"><label className="text-sm"><input type="checkbox" disabled={invoiceBusy} checked={invoiceRows.length>0&&invoiceSelected.length===invoiceRows.length} onChange={e=>selectInvoice(e.target.checked?invoiceRows.map(r=>r.key):[])}/> Select All</label><span className="text-xs">{invoiceSelected.length} Selected</span></div>}
             {(folderScreen==="list"||folderScreen==="select") && ((detail.invoices.length || detail.vehicle_sales?.length || detail.tracked_sales?.length || detail.part_sales?.length || detail.shipping_costs?.length) ? (
               <div className="space-y-2">
