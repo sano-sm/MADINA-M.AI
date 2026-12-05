@@ -1,4 +1,5 @@
 import React, {useEffect, useMemo, useState} from "react";
+import {createPortal} from "react-dom";
 import {api, apiError} from "@/lib/api";
 import {toast} from "sonner";
 import {Folder, FolderOpen, ArrowLeft, X, Trash2} from "lucide-react";
@@ -13,7 +14,7 @@ const unpack = (detail) => [
   ...(detail?.shipping_costs || []).map(x=>({sale_type:"shipping_cost",sale_id:x.id,date:x.date||"",name:"Shipping Cost",extra:x.container_number||"",amount:x.amount}))
 ].sort((a,b)=>String(b.date).localeCompare(String(a.date)));
 
-export default function CustomerSalesFolders({customer,editable,onHiddenChange,onViewChange,onSelectionChange,controlsOnly=false,contentOnly=false}) {
+export default function CustomerSalesFolders({customer,editable,onHiddenChange,onViewChange,onSelectionChange,controlsTarget}) {
   const [folders,setFolders]=useState([]);
   const [view,setView]=useState("list");
   const [active,setActive]=useState(null);
@@ -24,6 +25,7 @@ export default function CustomerSalesFolders({customer,editable,onHiddenChange,o
   const entryMap=useMemo(()=>new Map(entries.map(x=>[keyFor(x),x])),[entries]);
   const occupied=useMemo(()=>new Set(folders.flatMap(f=>(f.items||[]).map(keyFor))),[folders]);
   useEffect(()=>{onHiddenChange?.(occupied);},[occupied,onHiddenChange]);
+  useEffect(()=>{const back=()=>{if(view==="edit"||view==="select"){cancelEdit();return;}if(active){setActive(null);setView(active.saved?"saved":"list");return;}setView("list");};window.addEventListener("customer-sales-folder-back",back);return()=>window.removeEventListener("customer-sales-folder-back",back);});
   useEffect(()=>{onViewChange?.(view==="select"?"select":view);},[view,onViewChange]);
   useEffect(()=>{onSelectionChange?.(view==="select" && draft ? {selected:draft.items||[],busy,onToggle:toggleFromHistory,onSave:store,onCancel:cancelEdit} : null);});
   useEffect(()=>{
@@ -69,12 +71,11 @@ export default function CustomerSalesFolders({customer,editable,onHiddenChange,o
   const titleButtons="flex h-[19px] w-[51px] shrink-0 items-center justify-center rounded-[2px] border border-[var(--gold)]/60 px-1 text-[11px] font-semibold leading-none text-white hover:bg-white/10 disabled:opacity-50";
   const foldersToShow=folders.filter(f=>f.saved);
 
-  if(controlsOnly) return <div data-testid="customer-sales-folder-controls" className="flex shrink-0 items-center gap-1.5">
+  const controls=<div data-testid="customer-sales-folder-controls" className="flex shrink-0 items-center gap-1.5">
     {editable&&<button type="button" aria-label="Create sales folder" data-testid="create-sales-folder" className={titleButtons} disabled={busy} onClick={startNew}>+</button>}
     <button type="button" aria-label="Save and open sales folders" data-testid="open-saved-folders" className={titleButtons} disabled={busy} onClick={()=>{setActive(null);if(editable&&folders.some(f=>!f.saved))saveAll();else setView("saved");}}>Save</button>
   </div>;
-  if(contentOnly&&view==="list"&&!folders.some(x=>!x.saved))return null;
-  return <section data-testid="customer-sales-folders" className="mb-3">
+  return <>{controlsTarget&&createPortal(controls,controlsTarget)}<section data-testid="customer-sales-folders" className="mb-3">
     {view!=="list"&&<div className="mb-3 flex items-center justify-between gap-2"><button type="button" className={folderButtons} onClick={()=>{if(view==="edit"||view==="select"){cancelEdit();return;}if(active){setActive(null);setView(active.saved?"saved":"list");return;}setView("list");}}><ArrowLeft size={14} className="mr-1 inline"/> Back</button><strong className="text-sm text-[var(--gold)]">{view==="saved"?(active?"Folder Details":"Saved Folders"):view==="select"?"Select Sales History":view==="edit"?"New / Edit Folder":"Folder Details"}</strong><button type="button" aria-label="Close folder view" className={folderButtons} onClick={()=>{if(view==="edit"||view==="select"){cancelEdit();return;}if(active){setActive(null);setView(active.saved?"saved":"list");return;}setView("list");}}><X size={14}/></button></div>}
     {view==="list"&&folders.filter(f=>!f.saved).map(f=><button key={f.id} className="my-2 flex w-full items-center gap-3 rounded-sm border border-border p-3 text-left text-sm" onClick={()=>{setActive(f);setView("folder");}}><Folder size={21}/><span className="flex-1">{f.title} {f.container_number&&" · "+f.container_number}</span><span>{f.items?.length||0}</span></button>)}
     {view==="saved"&&!active&&<div className="space-y-2 rounded-sm border border-border p-3">
@@ -97,5 +98,5 @@ export default function CustomerSalesFolders({customer,editable,onHiddenChange,o
       <div className="flex flex-wrap justify-end gap-2"><button className={folderButtons} onClick={cancelEdit}>Cancel</button><button data-testid="next-sales-folder" className={folderButtons} disabled={!draft.folder_date} onClick={()=>setView("select")}>Next: Select Items</button></div>
     </div>}
     {view==="select"&&draft&&<div className="mb-3 flex items-center justify-between gap-2 rounded-sm border border-[var(--gold)]/50 p-3 text-sm"><span>Tick items in the Sales History below ({draft.items.length} selected).</span><div className="flex gap-2"><button className={folderButtons} onClick={cancelEdit}>Cancel</button><button data-testid="confirm-sales-folder" disabled={busy||!draft.items.length} className={folderButtons} onClick={store}>{busy?"Saving...":`Save Folder (${draft.items.length})`}</button></div></div>}
-  </section>;
+  </section></>;
 }
