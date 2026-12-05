@@ -61,7 +61,7 @@ export default function Reports() {
         <iframe title={preview.name} src={preview.url} className="min-h-0 w-full flex-1 rounded bg-white"/>
       </div>}
       {/* Date filter */}
-      <div className="mb-4 grid grid-cols-2 items-end gap-3 card-surface rounded-sm p-4 lg:grid-cols-4 [&_input]:!h-11 [&_button]:!h-11 [&_button]:w-full">
+      <div className="mb-4 grid grid-cols-2 items-end gap-3 card-surface rounded-sm p-4 lg:grid-cols-4 [&_label]:mb-0 [&_input]:!h-11 [&_button]:!h-11 [&_button]:w-full">
         <div className="min-w-0"><Field label={t("from_date")}><Input type="date" data-testid="report-start" value={start} onChange={(e) => setStart(e.target.value)} /></Field></div>
         <div className="min-w-0"><Field label={t("to_date")}><Input type="date" data-testid="report-end" value={end} onChange={(e) => setEnd(e.target.value)} /></Field></div>
         <Btn data-testid="report-apply" onClick={loadPnl}>{t("apply")}</Btn>
