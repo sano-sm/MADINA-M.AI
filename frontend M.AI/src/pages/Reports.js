@@ -98,7 +98,7 @@ export default function Reports() {
       {/* PDF period reports */}
       <div className="mt-4 card-surface rounded-sm p-5">
         <h3 className="mb-3 font-head text-lg font-bold gold-text">{t("period_reports")}</h3>
-        <div className="grid grid-cols-2 items-end gap-3 lg:grid-cols-[1fr_1.4fr_1fr_1fr_1fr] [&_input]:!h-11 [&_button]:!h-11 [&_button]:w-full">
+        <div className="grid grid-cols-2 items-end gap-3 lg:grid-cols-[1fr_1.4fr_1fr_1fr_1fr] [&_label]:mb-0 [&_input]:!h-11 [&_button]:!h-11 [&_button]:w-full">
           <div className="col-span-2 lg:col-span-1"><Btn variant="dark" data-testid="report-today-pdf" disabled={busy} onClick={()=>openPdf("/reports/today/pdf","Daily Report")}><FileText size={15} />{t("today_report")}</Btn></div>
           <div className="min-w-0"><Field label={t("select_month")}><Input type="month" data-testid="report-month-input" value={rMonth} onChange={(e) => setRMonth(e.target.value)} /></Field></div>
           <Btn variant="dark" data-testid="report-monthly-pdf" disabled={busy} onClick={()=>openPdf(`/reports/monthly/pdf?month=${rMonth}`,"Monthly Report")}><FileText size={15} />{t("monthly_report")}</Btn>
