@@ -299,11 +299,11 @@ export default function Customers() {
       <Modal open={!!detail} onClose={closeDetail} title={detail?.name} testid="customer-detail" wide>
         {detail && (
           <div>
-            <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {(folderScreen==="list"||folderScreen==="select")&&<div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
               {[["billed", detail.balance.billed], ["paid", detail.balance.paid], ["advance", detail.balance.advance], ["outstanding", detail.balance.outstanding]].map(([k, v]) => (
                 <div key={k} className="card-surface rounded-sm p-3"><div className="text-xs text-muted-foreground">{t(k)}</div><div className="gold-text font-bold">{money(v)}</div></div>
               ))}
-            </div>
+            </div>}
             {folderScreen==="list"&&<div className="mb-3 grid gap-2" style={{gridTemplateColumns:canReceive?"repeat(2,minmax(0,1fr))":"minmax(0,1fr)"}}>
               <div className="customer-top-action"><Btn variant={invoiceRows!==null?undefined:"dark"} disabled={invoiceBusy} onClick={toggleInvoice}>PDF / Invoice</Btn></div>
               {canReceive && <div className="customer-top-action"><Btn variant="dark" data-testid="customer-receive-payment" onClick={() => openPayment()}>REC. Payment</Btn></div>}
@@ -311,7 +311,7 @@ export default function Customers() {
             <style>{".customer-top-action{min-width:0}.customer-top-action > button{width:100%;min-width:0;height:48px;box-sizing:border-box;padding:6px 4px;justify-content:center;text-align:center;white-space:normal;font-size:clamp(11px,3.5vw,14px);line-height:1.2}"}</style>
             <div className="mb-2 flex min-w-0 flex-col gap-1.5">
               <div className="flex min-w-0 items-center justify-between gap-2"><h4 className="font-head font-bold gold-text">{t("sales_history")}</h4><span ref={setFolderControlsTarget} className="flex shrink-0 items-center"/></div>
-              <div className="flex w-full min-w-0 items-center gap-2 rounded-sm border border-border bg-[var(--surface-2)] px-3 py-2">
+              {(folderScreen==="list"||folderScreen==="select")&&<div className="flex w-full min-w-0 items-center gap-2 rounded-sm border border-border bg-[var(--surface-2)] px-3 py-2">
                 <Search size={14} className="shrink-0 text-muted-foreground" />
                 <input
                   data-testid="customer-sales-search"
@@ -321,7 +321,7 @@ export default function Customers() {
                   className="w-full min-w-0 bg-transparent text-xs text-white outline-none placeholder:text-muted-foreground"
                 />
                 {salesSearch && <button type="button" onClick={() => setSalesSearch("")} className="text-xs text-muted-foreground hover:text-white">×</button>}
-              </div>
+              </div>}
             </div>
             
             <CustomerSalesFolders customer={detail} editable={editable} onHiddenChange={handleFolderedSales} onViewChange={handleFolderScreen} onSelectionChange={handleFolderSelection} controlsTarget={folderControlsTarget} />
