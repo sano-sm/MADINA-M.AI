@@ -27,7 +27,7 @@ export default function CustomerSalesFolders({customer,editable,onHiddenChange,o
   const occupied=useMemo(()=>new Set(folders.flatMap(f=>(f.items||[]).map(keyFor))),[folders]);
   useEffect(()=>{onHiddenChange?.(occupied);},[occupied,onHiddenChange]);
   useEffect(()=>{const back=()=>{if(view==="edit"||view==="select"){cancelEdit();return;}if(active){setActive(null);setView(active.saved?"saved":"list");return;}setView("list");};window.addEventListener("customer-sales-folder-back",back);return()=>window.removeEventListener("customer-sales-folder-back",back);});
-  useEffect(()=>{onViewChange?.(view==="select"?"select":view);},[view,onViewChange]);
+  useEffect(()=>{onViewChange?.(view);},[view,onViewChange]);
   useEffect(()=>{onSelectionChange?.(view==="select" && draft ? {selected:draft.items||[],busy,onToggle:toggleFromHistory,onSave:store,onCancel:cancelEdit} : null);});
   useEffect(()=>{
     let live=true;
