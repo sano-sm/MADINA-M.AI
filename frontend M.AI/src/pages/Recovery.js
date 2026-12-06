@@ -50,7 +50,7 @@ export default function Recovery() {
   useEffect(() => { api.get("/customers").then((r) => setCustomers(r.data || [])).catch(() => {}); }, []);
 
   const openVehicleSale = (v) => setSale({ mode: "vehicle", source_vehicle_id: v.id, vehicle_name: v.vehicle_name, chassis_number: v.chassis_number,
-    date: today(), part_name: "", customer_id: "", sale_price: "", amount_received: "", method: "bank" });
+    purchase_price: v.purchase_price, date: today(), part_name: "", customer_id: "", sale_price: "", amount_received: "", method: "bank" });
   const openPurchasedSale = (r) => setSale({ mode: "purchased", item: r, date: today(), customer_id: "", sale_price: r.sale_price || "", quantity: 1, amount_received: "", method: "bank" });
 
   const doSale = async () => {
@@ -128,7 +128,12 @@ export default function Recovery() {
       {sale && <div>
         <div className="mb-3 rounded-sm bg-white/5 p-3 text-sm">
           <div className="font-semibold gold-text">{sale.mode === "vehicle" ? (sale.vehicle_name || sale.chassis_number) : (sale.item.name || sale.item.engine_code || t(type))}</div>
-          {sale.mode === "vehicle" && <div className="font-mono text-xs text-muted-foreground">{sale.chassis_number}</div>}
+          {sale.mode === "vehicle" && (
+            <div className="flex items-baseline gap-3 text-xs">
+              <span className="min-w-0 break-words font-mono text-muted-foreground">{sale.chassis_number}</span>
+              <span className="shrink-0">{t("purchase_price")}: <strong>{money(sale.purchase_price)}</strong></span>
+            </div>
+          )}
         </div>
         <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
           <Field label={t("date")}><Input type="date" value={sale.date} onChange={(e) => setSale({ ...sale, date: e.target.value })} /></Field>
