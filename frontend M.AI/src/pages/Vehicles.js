@@ -38,7 +38,8 @@ function voiceVehicleFields(text) {
 }
 
 export default function Vehicles() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const recoveryReviewLabel = lang === "ur" ? "اہم ادائیگیاں پوری ہیں، ریکوری چیک کریں" : "Key payments received. Review All Recovery.";
   const { money } = useSettings();
   const { can } = useAuth();
   const [rows, setRows] = useState([]);
@@ -131,7 +132,7 @@ export default function Vehicles() {
     setLoadingList(true);
     setRows([]);
     if (!groups.length) { setLoadingList(false); return; }
-    api.get("/vehicles", {params: {q, groups: groups.join(",")}}).then((r) => { if(request === listRequest.current) setRows(r.data); }).catch(e => { if(request === listRequest.current) toast.error(apiError(e)); }).finally(() => { if(request === listRequest.current) setLoadingList(false); });
+    api.get("/vehicles", {params: {q, groups: groups.join(","), include_recovery_review: groups.includes("dismantled")}}).then((r) => { if(request === listRequest.current) setRows(r.data); }).catch(e => { if(request === listRequest.current) toast.error(apiError(e)); }).finally(() => { if(request === listRequest.current) setLoadingList(false); });
   }, [q, groups]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { api.get("/customers").then((r) => setCustomers(r.data)).catch(() => {}); }, []);
@@ -310,10 +311,14 @@ export default function Vehicles() {
     { label: t("date"), render: (v) => (v.purchase_date || "").slice(0, 10) || "—" },
     { label: t("vehicle_name"), render: (v) => v.vehicle_name || `${v.make || ""} ${v.model || ""}`.trim() || "—" },
     { label: t("chassis"), cell: "whitespace-nowrap font-mono text-[var(--gold)]", render: (v) => (
-      <>
-        {v.chassis_number?.slice(0, 15)}
-        {v.chassis_number?.length > 15 && <><br />{v.chassis_number.slice(15)}</>}
-      </>
+      <span className="inline-flex items-start gap-1.5">
+        <span>
+          {v.chassis_number?.slice(0, 15)}
+          {v.chassis_number?.length > 15 && <><br />{v.chassis_number.slice(15)}</>}
+        </span>
+        {v.recovery_review_ready && <span role="img" aria-label={recoveryReviewLabel} title={recoveryReviewLabel}
+          className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-red-500" />}
+      </span>
     ) },
     { label: t("from_label"), align: "end", render: (v) => v.supplier || "—" },
     { label: t("purchase_price"), align: "end", render: (v) => money(v.purchase_price) },

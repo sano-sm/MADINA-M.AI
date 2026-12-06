@@ -1324,9 +1324,56 @@ async def funds_summary(entries=None) -> dict:
 
 
 # ---------------- Vehicles ----------------
+async def recovery_review_vehicle_ids(rows):
+    candidates = {
+        row["id"]: row for row in rows
+        if row.get("status") == "dismantled" and row.get("recovery_status") != "completed"
+    }
+    if not candidates:
+        return set()
+
+    async def allocated_ids(collection, vehicle_ids):
+        covered = set()
+        async for allocation in collection.find(
+            {"vehicle_ids": {"$in": list(vehicle_ids)}},
+            {"_id": 0, "vehicle_ids": 1, "vehicle_amounts": 1, "per_vehicle": 1},
+        ):
+            amounts = allocation.get("vehicle_amounts") or {}
+            for vid in vehicle_ids & set(allocation["vehicle_ids"]):
+                if float(amounts.get(vid, allocation.get("per_vehicle")) or 0) > 0:
+                    covered.add(vid)
+        return covered
+
+    scrap_ids = await allocated_ids(sdb.scrap_allocations, candidates.keys())
+    if not scrap_ids:
+        return set()
+    shokubai_ids = await allocated_ids(sdb.shokubai_allocations, scrap_ids)
+    paid, outstanding = set(), set()
+    for collection, field, filters in (
+        (sdb.tracked_parts, "part_type", {"status": "sold"}),
+        (sdb.part_sales, "category", {}),
+    ):
+        async for sale in collection.find(
+            {"source_vehicle_id": {"$in": list(scrap_ids)}, field: {"$in": ["engine", "half_cut"]}, **filters},
+            {"_id": 0, "source_vehicle_id": 1, field: 1, "sale_price": 1, "amount_received": 1},
+        ):
+            price = float(sale.get("sale_price") or 0)
+            if price <= 0:
+                continue
+            key = (sale["source_vehicle_id"], sale[field])
+            received = float(sale.get("amount_received") or 0)
+            (outstanding if round(price - received, 2) > 0 else paid).add(key)
+
+    return {
+        vid for vid, kind in paid - outstanding
+        if vid in shokubai_ids or (kind == "engine" and candidates[vid].get("shokubai_with_engine") is True)
+    }
+
+
 @api.get("/vehicles")
 async def list_vehicles(q: Optional[str] = None, status: Optional[str] = None,
                         groups: Optional[str] = None,
+                        include_recovery_review: bool = False,
                         user: dict = Depends(require("vehicles.view"))):
     query = {}
     if groups is not None:
@@ -1354,8 +1401,11 @@ async def list_vehicles(q: Optional[str] = None, status: Optional[str] = None,
             {"engine_number": {"$regex": q, "$options": "i"}},
         ]
     rows = await sdb.vehicles.find(query, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    review_ids = await recovery_review_vehicle_ids(rows) if include_recovery_review else set()
     for r in rows:
         r["purchase_company"] = purchase_company_or_default(r.get("purchase_company"))
+        if include_recovery_review:
+            r["recovery_review_ready"] = r["id"] in review_ids
     return rows
 
 
