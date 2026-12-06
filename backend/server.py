@@ -1348,24 +1348,20 @@ async def recovery_review_vehicle_ids(rows):
     if not scrap_ids:
         return set()
     shokubai_ids = await allocated_ids(sdb.shokubai_allocations, scrap_ids)
-    paid, outstanding = set(), set()
+    sold = set()
     for collection, field, filters in (
         (sdb.tracked_parts, "part_type", {"status": "sold"}),
         (sdb.part_sales, "category", {}),
     ):
         async for sale in collection.find(
             {"source_vehicle_id": {"$in": list(scrap_ids)}, field: {"$in": ["engine", "half_cut"]}, **filters},
-            {"_id": 0, "source_vehicle_id": 1, field: 1, "sale_price": 1, "amount_received": 1},
+            {"_id": 0, "source_vehicle_id": 1, field: 1, "sale_price": 1},
         ):
-            price = float(sale.get("sale_price") or 0)
-            if price <= 0:
-                continue
-            key = (sale["source_vehicle_id"], sale[field])
-            received = float(sale.get("amount_received") or 0)
-            (outstanding if round(price - received, 2) > 0 else paid).add(key)
+            if float(sale.get("sale_price") or 0) > 0:
+                sold.add((sale["source_vehicle_id"], sale[field]))
 
     return {
-        vid for vid, kind in paid - outstanding
+        vid for vid, kind in sold
         if vid in shokubai_ids or (kind == "engine" and candidates[vid].get("shokubai_with_engine") is True)
     }
 

@@ -39,7 +39,7 @@ function voiceVehicleFields(text) {
 
 export default function Vehicles() {
   const { t, lang } = useI18n();
-  const recoveryReviewLabel = lang === "ur" ? "اہم ادائیگیاں پوری ہیں، ریکوری چیک کریں" : "Key payments received. Review All Recovery.";
+  const recoveryReviewLabel = lang === "ur" ? "اہم فروخت درج ہیں، ریکوری چیک کریں" : "Key sales recorded. Review All Recovery.";
   const { money } = useSettings();
   const { can } = useAuth();
   const [rows, setRows] = useState([]);
@@ -454,15 +454,8 @@ export default function Vehicles() {
                 <h4 className="mb-2 font-head font-bold gold-text">{t("recovery")}</h4>
                 <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-3">
                   <Info l={t("purchase_price")} v={money(detail.recovery.purchase_price)} />
-                  {["engine", "half_cut"].map((kind) => {
-                    const { total, received } = detail.recovery[kind];
-                    return <Info key={kind} l={t(kind)} v={<>
-                      {money(total)}
-                      {total > 0 && <span className="block text-xs text-muted-foreground">
-                        {t("amount_received")}: {money(received)}
-                      </span>}
-                    </>} />;
-                  })}
+                  <Info l={t("engine")} v={money(detail.recovery.engine.total)} />
+                  <Info l={t("half_cut")} v={money(detail.recovery.half_cut.total)} />
                   <Info l={t("parts")} v={money((detail.recovery.parts && detail.recovery.parts.total) || 0)} />
                   <Info l={t("scrap")} v={money(detail.recovery.scrap.total)} />
                   <Info l={t("shokubai")} v={money(detail.recovery.shokubai.total)} />
