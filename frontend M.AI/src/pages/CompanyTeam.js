@@ -14,6 +14,9 @@ const copy = {
     departure: "Departure date", returnDate: "Return to Japan", inJapan: "In Japan", leave: "On leave",
     history: "Stay and leave history", stay: "Stay in Japan", vacation: "Leave", ongoing: "Ongoing",
     save: "Save", cancel: "Cancel", edit: "Edit name and dates", empty: "No team members yet.",
+    remove: "Delete team member", undo: "Remove last date",
+    confirmRemove: "Delete this team member and their entire history?",
+    confirmUndo: "Remove the last recorded date and restore the previous status?",
     missing: "Team member not found.", order: "Enter the dates in order, up to today.",
     required: "Enter a name and role.", failed: "Could not save the record on this device.",
     unavailable: "Could not read the records on this device.", local: "Team records are saved in this browser.",
@@ -24,6 +27,9 @@ const copy = {
     departure: "چھٹی پر روانگی کی تاریخ", returnDate: "جاپان واپسی کی تاریخ", inJapan: "جاپان میں", leave: "چھٹی پر",
     history: "قیام اور چھٹی کی ہسٹری", stay: "جاپان میں قیام", vacation: "چھٹی", ongoing: "جاری ہے",
     save: "محفوظ کریں", cancel: "منسوخ کریں", edit: "نام اور تاریخیں بدلیں", empty: "ابھی ٹیم میں کوئی رکن نہیں۔",
+    remove: "رکن حذف کریں", undo: "آخری تاریخ ہٹائیں",
+    confirmRemove: "اس رکن اور اس کی پوری ہسٹری کو حذف کریں؟",
+    confirmUndo: "آخری درج شدہ تاریخ ہٹا کر پچھلی حالت بحال کریں؟",
     missing: "ٹیم کا رکن نہیں ملا۔", order: "آج تک کی تاریخیں درست ترتیب میں درج کریں۔",
     required: "نام اور عہدہ درج کریں۔", failed: "اس ڈیوائس پر ریکارڈ محفوظ نہیں ہو سکا۔",
     unavailable: "اس ڈیوائس پر ریکارڈ پڑھا نہیں جا سکا۔", local: "ٹیم کا ریکارڈ اسی براؤزر میں محفوظ ہوتا ہے۔",
@@ -177,6 +183,21 @@ function TeamWorkspace({ storageKey }) {
     })) setNextDate("");
   }
 
+  function removeLastDate() {
+    if (!window.confirm(labels.confirmUndo)) return;
+    if (updateMember((record) => {
+      if (record.dates.length !== member.dates.length || record.dates.at(-1) !== member.dates.at(-1)) {
+        throw new Error(labels.order);
+      }
+      return { ...record, dates: record.dates.slice(0, -1) };
+    })) setNextDate("");
+  }
+
+  function deleteMember() {
+    if (!window.confirm(labels.confirmRemove + "\n" + member.name)) return;
+    if (update((records) => records.filter(({ id }) => id !== memberId))) navigate(teamPath);
+  }
+
   const back = <Link className="underline underline-offset-4" to={memberId ? teamPath : "/dashboard"}>{memberId ? labels.back : labels.dashboard}</Link>;
   if (!members) return <><PageHeader title={labels.title} actions={back} /><p role="alert">{labels.unavailable}</p></>;
 
@@ -256,6 +277,10 @@ function TeamWorkspace({ storageKey }) {
           })}
         </ol>
       </section>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {member.dates.length > 1 && <Btn type="button" variant="dark" onClick={removeLastDate}>{labels.undo}</Btn>}
+        <Btn type="button" variant="danger" onClick={deleteMember}>{labels.remove}</Btn>
+      </div>
     </div>
   );
 }
