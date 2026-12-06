@@ -12,6 +12,7 @@ import VoiceCommand from "@/components/VoiceCommand";
 import Login from "@/pages/Login";
 import Launcher from "@/pages/Launcher";
 import Dashboard from "@/pages/Dashboard";
+import CompanyTeam from "@/pages/CompanyTeam";
 import SummaryDashboard from "@/pages/SummaryDashboard";
 import Vehicles from "@/pages/Vehicles";
 import Parts from "@/pages/Parts";
@@ -85,6 +86,7 @@ function AppRoutes() {
       <Route path="/login" element={<Login />} />
       <Route path="/" element={<Protected bare><Launcher /></Protected>} />
       <Route path="/dashboard" element={<Protected perm="dashboard.view"><Dashboard /></Protected>} />
+      <Route path="/dashboard/company-team/:memberId?" element={<Protected perm="dashboard.view"><CompanyTeam /></Protected>} />
       <Route path="/vehicles" element={<Protected perm="vehicles.view"><Vehicles /></Protected>} />
       <Route path="/parts" element={<Protected perm="parts.view"><Parts /></Protected>} />
       <Route path="/customers" element={<Protected perm="customers.view"><Customers /></Protected>} />

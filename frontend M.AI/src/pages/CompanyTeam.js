@@ -1,0 +1,258 @@
+import React, { useEffect, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { UserRound } from "lucide-react";
+import { toast } from "sonner";
+import { Btn, Empty, Field, Input, PageHeader } from "@/components/kit";
+import { useAuth } from "@/context/AuthContext";
+import { useI18n } from "@/context/I18nContext";
+
+const teamPath = "/dashboard/company-team";
+const copy = {
+  en: {
+    title: "Company Team", dashboard: "Dashboard", add: "Add team member", back: "Back to Company Team",
+    name: "Name", role: "Role", arrival: "First arrival in Japan", returned: "Last return to Japan",
+    departure: "Departure date", returnDate: "Return to Japan", inJapan: "In Japan", leave: "On leave",
+    history: "Stay and leave history", stay: "Stay in Japan", vacation: "Leave", ongoing: "Ongoing",
+    save: "Save", cancel: "Cancel", edit: "Edit name and dates", empty: "No team members yet.",
+    missing: "Team member not found.", order: "Enter the dates in order, up to today.",
+    required: "Enter a name and role.", failed: "Could not save the record on this device.",
+    unavailable: "Could not read the records on this device.", local: "Team records are saved in this browser.",
+  },
+  ur: {
+    title: "کمپنی کی ٹیم", dashboard: "ڈیش بورڈ", add: "نیا رکن شامل کریں", back: "کمپنی کی ٹیم پر واپس",
+    name: "نام", role: "عہدہ", arrival: "جاپان میں پہلی آمد", returned: "جاپان میں آخری واپسی",
+    departure: "چھٹی پر روانگی کی تاریخ", returnDate: "جاپان واپسی کی تاریخ", inJapan: "جاپان میں", leave: "چھٹی پر",
+    history: "قیام اور چھٹی کی ہسٹری", stay: "جاپان میں قیام", vacation: "چھٹی", ongoing: "جاری ہے",
+    save: "محفوظ کریں", cancel: "منسوخ کریں", edit: "نام اور تاریخیں بدلیں", empty: "ابھی ٹیم میں کوئی رکن نہیں۔",
+    missing: "ٹیم کا رکن نہیں ملا۔", order: "آج تک کی تاریخیں درست ترتیب میں درج کریں۔",
+    required: "نام اور عہدہ درج کریں۔", failed: "اس ڈیوائس پر ریکارڈ محفوظ نہیں ہو سکا۔",
+    unavailable: "اس ڈیوائس پر ریکارڈ پڑھا نہیں جا سکا۔", local: "ٹیم کا ریکارڈ اسی براؤزر میں محفوظ ہوتا ہے۔",
+  },
+};
+
+const tokyoDate = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit",
+});
+
+function dateLabel(index, labels) {
+  if (index === 0) return labels.arrival;
+  return index % 2 ? labels.departure : labels.returnDate;
+}
+
+function duration(start, end, lang) {
+  const [year, month, day] = start.split("-").map(Number);
+  const [endYear, endMonth] = end.split("-").map(Number);
+  const target = Date.parse(end);
+  const anniversary = (offset) => {
+    const lastDay = new Date(Date.UTC(year, month + offset, 0)).getUTCDate();
+    return Date.UTC(year, month + offset - 1, Math.min(day, lastDay));
+  };
+  let months = (endYear - year) * 12 + endMonth - month;
+  if (anniversary(months) > target) months--;
+  const days = (target - anniversary(months)) / 86400000;
+  const parts = [];
+  if (months) parts.push(lang === "ur" ? `${months} ماہ` : `${months} ${months === 1 ? "month" : "months"}`);
+  if (days || !months) parts.push(lang === "ur" ? `${days} دن` : `${days} ${days === 1 ? "day" : "days"}`);
+  return parts.join(" ");
+}
+
+function readTeam(key) {
+  try {
+    const members = JSON.parse(localStorage.getItem(key) ?? "[]");
+    return Array.isArray(members) ? members : null;
+  } catch {
+    return null;
+  }
+}
+
+function MemberForm({ member, labels, today, onSave, onCancel }) {
+  const [name, setName] = useState(member?.name ?? "");
+  const [role, setRole] = useState(member?.role ?? "");
+  const [dates, setDates] = useState(member?.dates ?? [""]);
+  const [error, setError] = useState("");
+
+  function submit(event) {
+    event.preventDefault();
+    if (!name.trim() || !role.trim()) return setError(labels.required);
+    if (dates.some((date, index) => !date || date > today || date < (dates[index - 1] ?? date))) {
+      return setError(labels.order);
+    }
+    onSave({ name: name.trim(), role: role.trim(), dates });
+  }
+
+  return (
+    <form onSubmit={submit} className="card-surface mb-4 rounded-sm p-4">
+      <div className="grid gap-x-3 sm:grid-cols-2">
+        <Field label={labels.name}><Input required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} /></Field>
+        <Field label={labels.role}><Input required maxLength={80} value={role} onChange={(event) => setRole(event.target.value)} /></Field>
+        {dates.map((date, index) => (
+          <Field key={index} label={dateLabel(index, labels)}>
+            <Input type="date" required max={today} value={date}
+              onChange={(event) => setDates(dates.map((value, i) => i === index ? event.target.value : value))} />
+          </Field>
+        ))}
+      </div>
+      {error && <p className="mb-2 text-destructive" role="alert">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Btn type="submit">{labels.save}</Btn>
+        <Btn type="button" variant="dark" onClick={onCancel}>{labels.cancel}</Btn>
+      </div>
+    </form>
+  );
+}
+
+export default function CompanyTeam() {
+  const { user } = useAuth();
+  const identity = user?.id ?? user?.username ?? user?.email;
+  return <TeamWorkspace key={identity} storageKey={`madina.company-team.v1:${identity}`} />;
+}
+
+function TeamWorkspace({ storageKey }) {
+  const { lang } = useI18n();
+  const labels = copy[lang] ?? copy.en;
+  const { memberId } = useParams();
+  const navigate = useNavigate();
+  const [members, setMembers] = useState(() => readTeam(storageKey));
+  const [today, setToday] = useState(() => tokyoDate.format(new Date()));
+  const [formFor, setFormFor] = useState(null);
+  const [nextDate, setNextDate] = useState("");
+  const member = members?.find(({ id }) => id === memberId);
+  const dateFormat = new Intl.DateTimeFormat(lang === "ur" ? "ur-PK" : "en-GB", { dateStyle: "medium", timeZone: "UTC" });
+  const format = (date) => dateFormat.format(new Date(date));
+
+  useEffect(() => {
+    const refresh = () => setToday(tokyoDate.format(new Date()));
+    const timer = window.setInterval(refresh, 60000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, []);
+
+  useEffect(() => {
+    const sync = (event) => {
+      if (event.key === storageKey || event.key === null) setMembers(readTeam(storageKey));
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, [storageKey]);
+
+  useEffect(() => {
+    setFormFor(null);
+    setNextDate("");
+  }, [memberId]);
+
+  function update(change) {
+    try {
+      const current = readTeam(storageKey);
+      if (!current) throw new Error(labels.unavailable);
+      const next = change(current);
+      localStorage.setItem(storageKey, JSON.stringify(next));
+      setMembers(next);
+      return true;
+    } catch {
+      toast.error(labels.failed);
+      return false;
+    }
+  }
+
+  function addMember(details) {
+    const id = crypto.randomUUID();
+    if (update((current) => [...current, { ...details, id }])) navigate(`${teamPath}/${id}`);
+  }
+
+  function updateMember(change) {
+    return update((current) => current.map((record) => record.id === memberId ? change(record) : record));
+  }
+
+  function recordEvent(event) {
+    event.preventDefault();
+    if (!nextDate || nextDate < member.dates.at(-1) || nextDate > today) return;
+    if (updateMember((record) => {
+      if (record.dates.length !== member.dates.length || record.dates.at(-1) > nextDate) {
+        throw new Error(labels.order);
+      }
+      return { ...record, dates: [...record.dates, nextDate] };
+    })) setNextDate("");
+  }
+
+  const back = <Link className="underline underline-offset-4" to={memberId ? teamPath : "/dashboard"}>{memberId ? labels.back : labels.dashboard}</Link>;
+  if (!members) return <><PageHeader title={labels.title} actions={back} /><p role="alert">{labels.unavailable}</p></>;
+
+  if (!memberId) return (
+    <div>
+      <PageHeader title={labels.title} actions={<div className="flex flex-wrap items-center gap-3">{back}
+        <Btn type="button" onClick={() => setFormFor("new")}>+ {labels.add}</Btn>
+      </div>} />
+      <p className="mb-4 text-sm text-muted-foreground">{labels.local}</p>
+      {formFor === "new" && <MemberForm labels={labels} today={today} onSave={addMember} onCancel={() => setFormFor(null)} />}
+      {members.length === 0 ? <Empty text={labels.empty} /> : (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {members.map((record) => {
+            const onLeave = record.dates.length % 2 === 0;
+            const since = record.dates.at(-1);
+            return (
+              <Link key={record.id} to={`${teamPath}/${record.id}`}
+                className="card-surface block min-w-0 rounded-sm border border-border p-4 hover:border-[var(--gold)]">
+                <div className="mb-3 flex items-start gap-3">
+                  <UserRound size={20} aria-hidden="true" className="mt-1 shrink-0 text-[var(--gold)]" />
+                  <div className="min-w-0 break-words"><h2 className="font-bold">{record.name}</h2><p className="text-sm text-muted-foreground">{record.role}</p></div>
+                </div>
+                <p className="font-semibold">{onLeave ? labels.leave : labels.inJapan} · {duration(since, today, lang)}</p>
+                <p className="mt-1 text-sm text-muted-foreground">{onLeave ? labels.departure : record.dates.length === 1 ? labels.arrival : labels.returned} · {format(since)}</p>
+              </Link>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
+  if (!member) return <><PageHeader title={labels.title} actions={back} /><Empty text={labels.missing} /></>;
+  const nextLabel = dateLabel(member.dates.length, labels);
+  return (
+    <div>
+      <PageHeader title={member.name} actions={back} />
+      <p className="mb-4 break-words text-muted-foreground">{member.role} · {member.dates.length % 2 ? labels.inJapan : labels.leave}</p>
+      {formFor === memberId ? (
+        <MemberForm key={memberId} member={member} labels={labels} today={today}
+          onCancel={() => setFormFor(null)}
+          onSave={(details) => {
+            if (updateMember((record) => {
+              if (record.dates.length !== details.dates.length) throw new Error(labels.order);
+              return { ...record, ...details };
+            })) setFormFor(null);
+          }} />
+      ) : (
+        <div className="mb-4 flex flex-wrap items-center gap-3">
+          <form onSubmit={recordEvent} className="flex flex-wrap items-end gap-2 [&_label]:mb-0">
+            <Field label={nextLabel}>
+              <Input type="date" required min={member.dates.at(-1)} max={today} value={nextDate}
+                onChange={(event) => setNextDate(event.target.value)} />
+            </Field>
+            <Btn type="submit">{labels.save}</Btn>
+          </form>
+          <Btn type="button" variant="dark" onClick={() => setFormFor(memberId)}>{labels.edit}</Btn>
+        </div>
+      )}
+      <section className="card-surface rounded-sm p-4">
+        <h2 className="mb-2 font-bold">{labels.history}</h2>
+        <ol className="divide-y divide-border">
+          {member.dates.map((start, index) => {
+            const end = member.dates[index + 1];
+            return (
+              <li key={index} className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-3">
+                <div>
+                  <p className="font-semibold">{index % 2 ? labels.vacation : labels.stay}</p>
+                  <p className="text-sm text-muted-foreground">{format(start)} — {end ? format(end) : labels.ongoing}</p>
+                </div>
+                <span className="font-semibold">{duration(start, end ?? today, lang)}</span>
+              </li>
+            );
+          })}
+        </ol>
+      </section>
+    </div>
+  );
+}
