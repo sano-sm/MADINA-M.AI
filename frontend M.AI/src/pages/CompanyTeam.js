@@ -188,19 +188,22 @@ function TeamWorkspace({ storageKey }) {
       <p className="mb-4 text-sm text-muted-foreground">{labels.local}</p>
       {formFor === "new" && <MemberForm labels={labels} today={today} onSave={addMember} onCancel={() => setFormFor(null)} />}
       {members.length === 0 ? <Empty text={labels.empty} /> : (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-4">
           {members.map((record) => {
             const onLeave = record.dates.length % 2 === 0;
             const since = record.dates.at(-1);
             return (
               <Link key={record.id} to={`${teamPath}/${record.id}`}
-                className="card-surface block min-w-0 rounded-sm border border-border p-4 hover:border-[var(--gold)]">
-                <div className="mb-3 flex items-start gap-3">
-                  <UserRound size={20} aria-hidden="true" className="mt-1 shrink-0 text-[var(--gold)]" />
-                  <div className="min-w-0 break-words"><h2 className="font-bold">{record.name}</h2><p className="text-sm text-muted-foreground">{record.role}</p></div>
+                className="card-surface block min-w-0 rounded-sm border border-border p-2 hover:border-[var(--gold)]">
+                <div className="flex items-start gap-1.5">
+                  <UserRound size={15} aria-hidden="true" className="mt-0.5 shrink-0 text-[var(--gold)]" />
+                  <h2 className="min-w-0 break-words text-sm font-bold">{record.name}</h2>
                 </div>
-                <p className="font-semibold">{onLeave ? labels.leave : labels.inJapan} · {duration(since, today, lang)}</p>
-                <p className="mt-1 text-sm text-muted-foreground">{onLeave ? labels.departure : record.dates.length === 1 ? labels.arrival : labels.returned} · {format(since)}</p>
+                <p className="mt-0.5 text-xs font-semibold">{onLeave ? labels.leave : labels.inJapan}</p>
+                <p className="text-xs text-muted-foreground">
+                  <time dateTime={since} aria-label={`${onLeave ? labels.departure : record.dates.length === 1 ? labels.arrival : labels.returned}: ${format(since)}`}>{format(since)}</time>
+                  {" · "}{duration(since, today, lang)}
+                </p>
               </Link>
             );
           })}
