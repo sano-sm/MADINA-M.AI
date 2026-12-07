@@ -14,7 +14,7 @@ import {
   UserCog, Settings as SettingsIcon, Package, Bell, Cog, Recycle,
   CalendarRange, User, Home, Clock, Plus, Search, Power, Contact,
   Landmark, Container, Menu, Languages, PiggyBank, TrendingUp,
-  PieChart, ClipboardList, AlertTriangle, ChevronDown, Mic, Bot, Eye, EyeOff,
+  PieChart, ClipboardList, AlertTriangle, Mic, Bot, Eye, EyeOff,
 } from "lucide-react";
 
 const GOLD = "#D4AF37";
@@ -118,8 +118,6 @@ export default function Launcher() {
   const [showTopStats, setShowTopStats] = useState(false);
   const [biz, setBiz] = useState(null);
   const [alerts, setAlerts] = useState(null);
-  const [series, setSeries] = useState([]);
-  const [period, setPeriod] = useState("month");
   const [addOpen, setAddOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [blWarnings,setBlWarnings]=useState([]);
@@ -147,7 +145,6 @@ export default function Launcher() {
 
 
   const monthStr = new Date().toISOString().slice(0, 7);
-  const yearStr = monthStr.slice(0, 4);
 
   useEffect(() => {
     if (!can("dashboard.view")) return;
@@ -157,21 +154,13 @@ export default function Launcher() {
 
   useEffect(() => {
     if (!can("reports.view")) return;
-    const url = period === "month" ? `/reports/monthly?month=${monthStr}` : `/reports/yearly?year=${yearStr}`;
-    api.get(url).then((r) => setBiz(r.data)).catch(() => {});
-  }, [can, period, monthStr, yearStr]);
-
-  useEffect(() => {
-    if (!can("reports.view")) return;
-    const now = new Date();
-    const months = [];
-    for (let i = 7; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      months.push({ label: MONTH_LABELS[d.getMonth()], ym: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}` });
-    }
-    Promise.all(months.map((m) => api.get(`/reports/monthly?month=${m.ym}`).then((r) => ({ label: m.label, value: r.data.total_sales || 0 })).catch(() => ({ label: m.label, value: 0 }))))
-      .then(setSeries);
-  }, [can]);
+    let active = true;
+    setBiz(null);
+    api.get("/reports/monthly", { params: { month: monthStr } })
+      .then(({ data }) => { if (active) setBiz(data); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [can, monthStr]);
 
   const apps = APPS.filter((a) => can(a.perm) || (a.key === "container_tt" && user?.role === "owner"));
   const alertCount = stats?.alerts_count || 0;
@@ -206,7 +195,8 @@ export default function Launcher() {
   const [searchOpen,setSearchOpen] = useState(false);
   const [voiceKind,setVoiceKind] = useState(null);
   const [catalogOpen,setCatalogOpen] = useState(false);
-  const maxSale = Math.max(1, ...series.map((s) => s.value));
+  const salesThisMonth = biz?.total_sales || 0;
+  const monthLabel = MONTH_LABELS[Number(monthStr.slice(5)) - 1];
 
   return (
     <div className="mx-auto w-full max-w-5xl overflow-x-hidden px-3 pb-28">
@@ -310,14 +300,9 @@ export default function Launcher() {
         <>
           <div className="mt-5 mb-2 flex items-center justify-between">
             <SectionTitle en={t("business_overview")} ur={tOther("business_overview")} noMargin />
-            <div className="relative">
-              <select data-testid="biz-period" value={period} onChange={(e) => setPeriod(e.target.value)}
-                className="appearance-none rounded-xl border border-white/10 bg-[var(--surface-2)] py-2 ps-3 pe-8 text-sm text-white outline-none">
-                <option value="month">{t("this_month")}</option>
-                <option value="year">{t("this_year")}</option>
-              </select>
-              <ChevronDown size={15} className="pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            </div>
+            <span data-testid="biz-period" className="shrink-0 rounded-xl border border-white/10 bg-[var(--surface-2)] px-3 py-2 text-sm text-white">
+              {t("this_month")}
+            </span>
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             {bizCards.map((c) => (
@@ -337,16 +322,9 @@ export default function Launcher() {
         {can("reports.view") && (
           <div className="card-surface rounded-2xl border border-white/5 p-4">
             <SectionTitle en={t("monthly_sales_overview")} ur={tOther("monthly_sales_overview")} small />
-            <div className="mt-4 flex h-44 items-end justify-between gap-1.5">
-              {series.map((s, i) => (
-                <div key={i} className="flex flex-1 flex-col items-center gap-1.5" data-testid={`chart-bar-${s.label}`}>
-                  <div className="flex w-full items-end justify-center" style={{ height: "140px" }}>
-                    <div className="w-full max-w-[26px] rounded-t-md gold-gradient transition-all"
-                      style={{ height: `${Math.max(4, (s.value / maxSale) * 140)}px` }} title={money(s.value)} />
-                  </div>
-                  <span className="text-[10px] text-muted-foreground">{s.label}</span>
-                </div>
-              ))}
+            <div className="mt-3 flex items-baseline justify-between gap-2">
+              <span className="text-sm text-muted-foreground">{monthLabel}</span>
+              <span className="font-head font-bold gold-text">{money(salesThisMonth)}</span>
             </div>
           </div>
         )}
