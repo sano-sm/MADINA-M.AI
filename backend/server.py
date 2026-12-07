@@ -1366,6 +1366,21 @@ async def recovery_review_vehicle_ids(rows):
     }
 
 
+async def list_by_record_date(collection, query, date_fields, limit):
+    # Missing legacy dates fall back to the original creation date.
+    date_expr = {"$ifNull": ["$created_at", ""]}
+    for field in reversed(date_fields):
+        value = {"$ifNull": ["$" + field, ""]}
+        date_expr = {"$cond": [{"$ne": [value, ""]}, value, date_expr]}
+    return await collection.aggregate([
+        {"$match": query},
+        {"$set": {"_record_date_sort": {"$substrCP": [{"$convert": {"input": date_expr, "to": "string", "onError": "", "onNull": ""}}, 0, 10]}}},
+        {"$sort": {"_record_date_sort": -1, "created_at": -1, "_id": -1}},
+        {"$limit": limit},
+        {"$project": {"_id": 0, "_record_date_sort": 0}},
+    ]).to_list(limit)
+
+
 @api.get("/vehicles")
 async def list_vehicles(q: Optional[str] = None, status: Optional[str] = None,
                         groups: Optional[str] = None,
@@ -1396,7 +1411,8 @@ async def list_vehicles(q: Optional[str] = None, status: Optional[str] = None,
             {"engine_code": {"$regex": q, "$options": "i"}},
             {"engine_number": {"$regex": q, "$options": "i"}},
         ]
-    rows = await sdb.vehicles.find(query, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    dates = ("sale_date", "purchase_date") if status in ("sold", "sold_complete") else ("purchase_date",)
+    rows = await list_by_record_date(sdb.vehicles, query, dates, 1000)
     review_ids = await recovery_review_vehicle_ids(rows) if include_recovery_review else set()
     for r in rows:
         r["purchase_company"] = purchase_company_or_default(r.get("purchase_company"))
@@ -1830,7 +1846,7 @@ async def list_parts(q: Optional[str] = None, user: dict = Depends(require("part
             {"location": {"$regex": q, "$options": "i"}},
             {"source_chassis": {"$regex": q, "$options": "i"}},
         ]
-    rows = await sdb.parts.find(query, {"_id": 0}).sort("created_at", -1).to_list(2000)
+    rows = await list_by_record_date(sdb.parts, query, ('purchase_date',), 2000)
     for r in rows:
         r["purchase_company"] = purchase_company_or_default(r.get("purchase_company"))
     return rows
@@ -1963,7 +1979,7 @@ async def get_customer(cid: str, user: dict = Depends(require("customers.view"))
     if not c:
         raise HTTPException(status_code=404, detail="Customer not found")
     c["balance"] = await customer_balance(cid)
-    invs = await sdb.invoices.find({"customer_id": cid}, {"_id": 0}).sort("created_at", -1).to_list(500)
+    invs = await list_by_record_date(sdb.invoices, {"customer_id": cid}, ('sale_date',), 500)
     # Enrich each invoice line with the item name + chassis/engine from existing records
     # (read-only; no data is created or modified).
     for inv in invs:
@@ -2008,7 +2024,7 @@ async def get_customer(cid: str, user: dict = Depends(require("customers.view"))
     # Vehicle-linked parts sales are separate from invoices/tracked_parts; expose full detail for Sales History.
     c["part_sales"] = await sdb.part_sales.find({"customer_id": cid}, {"_id": 0}).sort("date", -1).to_list(1000)
     c["shipping_costs"] = await sdb.customer_shipping.find({"customer_id": cid}, {"_id": 0}).sort("date", -1).to_list(1000)
-    c["payments"] = await sdb.payments.find({"customer_id": cid}, {"_id": 0}).sort("created_at", -1).to_list(500)
+    c["payments"] = await list_by_record_date(sdb.payments, {"customer_id": cid}, ('date',), 500)
     # Delivery/collection status is intentionally separate from payment/accounting.
     # A tick means the sold item physically left our possession; it does NOT mean paid.
     c["delivery_statuses"] = await sdb.customer_delivery_status.find(
@@ -2310,7 +2326,7 @@ async def ct_document_archive_pdf(kind: str, source_id: str, user: dict = Depend
 
 @api.get("/container-invoices")
 async def list_container_invoices(user: dict = Depends(require("finance.view"))):
-    rows = await sdb.container_invoices.find({}, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    rows = await list_by_record_date(sdb.container_invoices, {}, ('loading_date',), 1000)
     for r in rows:
         r["total"] = _ci_total(r)
         r["item_count"] = len([it for it in (r.get("items") or []) if (it.get("name") or it.get("price"))])
@@ -2726,7 +2742,7 @@ async def next_invoice_number():
 
 @api.get("/invoices")
 async def list_invoices(user: dict = Depends(require("finance.view"))):
-    invs = await sdb.invoices.find({}, {"_id": 0}).sort("created_at", -1).to_list(2000)
+    invs = await list_by_record_date(sdb.invoices, {}, ('sale_date',), 2000)
     cmap = {c["id"]: c["name"] for c in await sdb.customers.find({}, {"_id": 0, "id": 1, "name": 1}).to_list(10000)}
     for i in invs:
         i["customer_name"] = cmap.get(i["customer_id"], "—")
@@ -2825,7 +2841,7 @@ async def invoice_pdf(iid: str, request: Request):
 # ---------------- Payments ----------------
 @api.get("/payments")
 async def list_payments(user: dict = Depends(require("finance.view"))):
-    pays = await sdb.payments.find({}, {"_id": 0}).sort("created_at", -1).to_list(2000)
+    pays = await list_by_record_date(sdb.payments, {}, ('date',), 2000)
     for p in pays:
         c = await sdb.customers.find_one({"id": p["customer_id"]}, {"_id": 0})
         p["customer_name"] = c["name"] if c else "—"
@@ -2958,7 +2974,7 @@ async def delete_invoice(iid: str, user: dict = Depends(require("finance.edit"))
 # ---------------- Expenses ----------------
 @api.get("/expenses")
 async def list_expenses(user: dict = Depends(require("finance.view"))):
-    return await sdb.expenses.find({}, {"_id": 0}).sort("created_at", -1).to_list(2000)
+    return await list_by_record_date(sdb.expenses, {}, ('date',), 2000)
 
 
 @api.post("/expenses")
@@ -3086,7 +3102,7 @@ async def delete_employee(eid: str, user: dict = Depends(require("finance.edit")
 
 @api.get("/salaries")
 async def list_salaries(user: dict = Depends(require("finance.view"))):
-    sals = await sdb.salaries.find({}, {"_id": 0}).sort("created_at", -1).to_list(2000)
+    sals = await list_by_record_date(sdb.salaries, {}, ('date',), 2000)
     emap = {e["id"]: e["name"] for e in await sdb.employees.find({}, {"_id": 0, "id": 1, "name": 1}).to_list(10000)}
     for s in sals:
         # Preserve historical salary names even if an employee record is later removed.
@@ -3503,7 +3519,7 @@ async def list_tracked(type: Optional[str] = None, q: Optional[str] = None,
             {"chassis_number": {"$regex": q, "$options": "i"}},
             {"vehicle_name": {"$regex": q, "$options": "i"}},
         ]
-    rows = await sdb.tracked_parts.find(query, {"_id": 0}).sort("created_at", -1).to_list(2000)
+    rows = await list_by_record_date(sdb.tracked_parts, query, ('date', 'purchase_date', 'dismantle_date'), 2000)
     cmap = {c["id"]: c["name"] for c in await sdb.customers.find({}, {"_id": 0, "id": 1, "name": 1}).to_list(10000)}
     for r in rows:
         r["customer_name"] = cmap.get(r.get("customer_id"), "")
@@ -3679,7 +3695,7 @@ async def recovery_vehicles(type: Optional[str] = None, q: Optional[str] = None,
 @api.get("/part-sales")
 async def list_part_sales(vehicle_id: Optional[str] = None, user: dict = Depends(require("parts.view"))):
     query = {"source_vehicle_id": vehicle_id} if vehicle_id else {}
-    rows = await sdb.part_sales.find(query, {"_id": 0}).sort("created_at", -1).to_list(2000)
+    rows = await list_by_record_date(sdb.part_sales, query, ('date',), 2000)
     cmap = {c["id"]: c["name"] for c in await sdb.customers.find({}, {"_id": 0, "id": 1, "name": 1}).to_list(10000)}
     for r in rows:
         r["customer_name"] = cmap.get(r.get("customer_id"), "")
@@ -3730,7 +3746,7 @@ async def del_part_sale(sid: str, user: dict = Depends(require("records.reverse"
 
 @api.get("/scrap-allocations")
 async def list_scrap(user: dict = Depends(require("finance.view"))):
-    return await sdb.scrap_allocations.find({}, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    return await list_by_record_date(sdb.scrap_allocations, {}, ('month',), 1000)
 
 
 def split_vehicle_amount(total, ids):
@@ -3791,7 +3807,7 @@ async def del_scrap(aid: str, user: dict = Depends(require("records.reverse"))):
 
 @api.get("/shokubai-allocations")
 async def list_shok(user: dict = Depends(require("finance.view"))):
-    return await sdb.shokubai_allocations.find({}, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    return await list_by_record_date(sdb.shokubai_allocations, {}, ('new_cutoff', 'sale_date'), 1000)
 
 
 @api.post("/shokubai-allocations")
@@ -5778,7 +5794,7 @@ async def deal_sheet_delete(sid: str, body: PinIn, user: dict = Depends(require(
 
 @api.get("/deal-register/{sid}")
 async def deal_records(sid: str, user: dict = Depends(require("reports.view"))):
-    return await sdb.deal_records.find({"sheet_id": sid}, {"_id": 0}).sort("created_at", -1).to_list(10000)
+    return await list_by_record_date(sdb.deal_records, {"sheet_id": sid}, ('date',), 10000)
 
 @api.put("/deal-register/{sid}/records/{rid}")
 async def deal_record_save(sid: str, rid: str, body: DealRecordIn, user: dict = Depends(require("reports.view"))):

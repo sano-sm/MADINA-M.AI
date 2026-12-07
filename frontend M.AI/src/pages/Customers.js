@@ -328,7 +328,8 @@ export default function Customers() {
             {invoiceRows!==null&&folderScreen==="list"&&<div className="mb-2 flex items-center justify-between gap-2"><label className="text-sm"><input type="checkbox" disabled={invoiceBusy} checked={invoiceRows.length>0&&invoiceSelected.length===invoiceRows.length} onChange={e=>selectInvoice(e.target.checked?invoiceRows.map(r=>r.key):[])}/> Select All</label><span className="text-xs">{invoiceSelected.length} Selected</span></div>}
             {(folderScreen==="list"||folderScreen==="select") && ((detail.invoices.length || detail.vehicle_sales?.length || detail.tracked_sales?.length || detail.part_sales?.length || detail.shipping_costs?.length) ? (
               <div className="space-y-2">
-                {detail.invoices.filter(invoiceMatches).map((i) => (
+                {[
+                  ...detail.invoices.filter(invoiceMatches).map((i) => ({ date: i.sale_date || i.created_at, node: (
                   <div key={i.id} data-testid={`cust-invoice-${i.id}`} className="rounded-sm border border-border p-2 text-sm">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2">
@@ -354,9 +355,9 @@ export default function Customers() {
                       <div className="text-[11px] text-emerald-400 sm:hidden">{t("paid")}: {money(displayPaid("invoice", i.id, i.amount_paid))}</div>
                     </div>
                   </div>
-                ))}
-                {(detail.vehicle_sales || []).filter(v=>saleNotFoldered("vehicle_sale",v.id)&&matchesSalesSearch(v.vehicle_name,v.chassis_number,v.engine_number,v.sale_date)).map(v=><div key={v.id} className="rounded-sm border border-border p-2 text-sm"><div className="flex justify-between gap-2"><b>{v.vehicle_name || v.chassis_number}</b><span>{money(v.sale_price)}</span>{invoiceTick("vehicle_sale",v.id)}</div><div className="text-xs text-muted-foreground">{v.sale_date} · {v.chassis_number}</div><div className="flex justify-between"><span>{t("paid")}: {money(displayPaid("vehicle_sale",v.id,v.amount_received||0))}</span><Badge tone={displayBalance("vehicle_sale",v.id,v.sale_price,v.balance_due||0)>0?"red":"green"}>{money(displayBalance("vehicle_sale",v.id,v.sale_price,v.balance_due||0))}</Badge></div></div>)}
-                {(detail.tracked_sales || []).filter(trackedMatches).map((ts) => (
+                )})),
+                  ...(detail.vehicle_sales || []).filter(v=>saleNotFoldered("vehicle_sale",v.id)&&matchesSalesSearch(v.vehicle_name,v.chassis_number,v.engine_number,v.sale_date)).map(v => ({ date: v.sale_date, node: <div key={v.id} className="rounded-sm border border-border p-2 text-sm"><div className="flex justify-between gap-2"><b>{v.vehicle_name || v.chassis_number}</b><span>{money(v.sale_price)}</span>{invoiceTick("vehicle_sale",v.id)}</div><div className="text-xs text-muted-foreground">{v.sale_date} · {v.chassis_number}</div><div className="flex justify-between"><span>{t("paid")}: {money(displayPaid("vehicle_sale",v.id,v.amount_received||0))}</span><Badge tone={displayBalance("vehicle_sale",v.id,v.sale_price,v.balance_due||0)>0?"red":"green"}>{money(displayBalance("vehicle_sale",v.id,v.sale_price,v.balance_due||0))}</Badge></div></div> })),
+                  ...(detail.tracked_sales || []).filter(trackedMatches).map((ts) => ({ date: ts.sale_date, node: (
                   <div key={ts.id} data-testid={`cust-tracked-${ts.id}`} className="rounded-sm border border-border p-2 text-sm">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2">
@@ -376,21 +377,22 @@ export default function Customers() {
                       {ts.chassis_number && <span>· {t("chassis_no")}: <span className="text-white/80">{ts.chassis_number}</span></span>}
                     </div>
                   </div>
-                ))}
-                {(detail.part_sales || []).filter(partSaleMatches).map((ps) => (
+                )})),
+                  ...(detail.part_sales || []).filter(partSaleMatches).map((ps) => ({ date: ps.date, node: (
                   <div key={ps.id} className="rounded-sm border border-border p-2 text-sm">
                     <div className="flex items-center justify-between gap-2"><div className="min-w-0"><span className="text-xs text-muted-foreground">{ps.date || "—"}</span> · <span className="font-medium text-white">{ps.category === "half_cut" ? "Half Cut" : ps.category === "engine" ? "Engine" : "Parts"}: {ps.part_name || "—"}</span></div><div className="flex items-center gap-2"><span className="font-semibold">{money(ps.sale_price)}</span><Badge tone={displayBalance("part_sale", ps.id, ps.sale_price, ps.balance_due||0)>0?"red":"green"}>{money(displayBalance("part_sale", ps.id, ps.sale_price, ps.balance_due||0))}</Badge>{invoiceTick("part_sale",ps.id)}</div></div>
                     <div className="mt-1 text-xs text-muted-foreground">{ps.chassis_number && <>Chassis: <span className="text-white/80">{ps.chassis_number}</span> · </>}<span className="text-emerald-400">{t("paid")}: {money(displayPaid("part_sale", ps.id, ps.amount_received||0))}</span></div>
                   </div>
-                ))}
-                {(detail.shipping_costs || []).filter(shippingMatches).map((sh) => (
+                )})),
+                  ...(detail.shipping_costs || []).filter(shippingMatches).map((sh) => ({ date: sh.date, node: (
                   <div key={sh.id} className="rounded-sm border border-border p-2 text-sm">
                     <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-semibold text-white">Shipping Cost · {sh.date}</span><span className="font-semibold">{money(sh.amount)}</span></div>
                     <div className="mt-1 text-xs text-muted-foreground">Container: {sh.container_number} · Invoice/BL: {sh.invoice_number || "—"}</div>
                     {sh.note && <div className="text-xs text-muted-foreground">{sh.note}</div>}
                     {folderScreen==="select"&&invoiceTick("shipping_cost",sh.id)}
                   </div>
-                ))}
+                )})),
+                ].sort((a, b) => String(b.date || "").slice(0, 10).localeCompare(String(a.date || "").slice(0, 10))).map(({ node }) => node)}
                 {salesNeedle &&
                   !detail.invoices.some(invoiceMatches) &&
                   !(detail.vehicle_sales || []).some(v=>saleNotFoldered("vehicle_sale",v.id)&&matchesSalesSearch(v.vehicle_name,v.chassis_number,v.engine_number,v.sale_date)) &&

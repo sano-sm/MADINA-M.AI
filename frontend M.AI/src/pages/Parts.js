@@ -73,7 +73,7 @@ export default function Parts() {
       typeLabel(row.kind), t(row.isSold ? "sold" : "available"),
     ].filter(Boolean).join(" ").toLowerCase();
     return terms.every((term) => text.includes(term));
-  }) : tab === "sold" ? sold : stock.filter((row) => row.kind === tab
+  }).sort((a, b) => String(b.date || b.purchase_date || b.created_at || "").localeCompare(String(a.date || a.purchase_date || a.created_at || ""))) : tab === "sold" ? sold : stock.filter((row) => row.kind === tab
     && (tab === "parts" ? !row.source_vehicle_id : row.source === "direct"));
 
   const openAdd = () => setForm(tab === "parts" ? { ...emptyPart, purchase_date: today(), purchase_company: "MTC" } : emptyTracked(tab));
