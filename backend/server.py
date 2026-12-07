@@ -1781,6 +1781,43 @@ async def delete_vehicle_photo(vid: str, pid: str, user: dict = Depends(require(
 
 
 # ---------------- Parts ----------------
+@api.get("/parts/sold-history")
+async def sold_parts_history(user: dict = Depends(require("parts.view"))):
+    rows = []
+    async for invoice in sdb.invoices.find(
+        {"items.ref_id": {"$exists": True, "$nin": [None, ""]}},
+        {"_id": 0, "id": 1, "sale_date": 1, "created_at": 1, "items": 1},
+    ):
+        for index, item in enumerate(invoice.get("items") or []):
+            if item.get("item_type", "part") != "part" or not item.get("ref_id"):
+                continue
+            rows.append({
+                "id": f"invoice-{invoice['id']}-{index}", "kind": "parts",
+                "ref_id": item["ref_id"], "name": item.get("description"),
+                "quantity": item.get("quantity", 1),
+                "date": invoice.get("sale_date") or invoice.get("created_at"),
+            })
+    async for sale in sdb.tracked_parts.find(
+        {"status": "sold", "part_type": {"$in": ["engine", "half_cut"]}},
+        {"_id": 0, "id": 1, "part_type": 1, "name": 1, "engine_code": 1,
+         "engine_number": 1, "chassis_number": 1, "supplier": 1, "sale_date": 1},
+    ):
+        rows.append({
+            **sale, "id": f"tracked-{sale['id']}", "kind": sale["part_type"],
+            "quantity": 1, "date": sale.get("sale_date"),
+        })
+    async for sale in sdb.part_sales.find(
+        {}, {"_id": 0, "id": 1, "category": 1, "part_name": 1, "chassis_number": 1, "date": 1},
+    ):
+        kind = sale.get("category")
+        rows.append({
+            "id": f"vehicle-{sale['id']}", "kind": kind if kind in ("engine", "half_cut") else "parts",
+            "name": sale.get("part_name"), "chassis_number": sale.get("chassis_number"),
+            "quantity": 1, "date": sale.get("date"),
+        })
+    return rows
+
+
 @api.get("/parts")
 async def list_parts(q: Optional[str] = None, user: dict = Depends(require("parts.view"))):
     query = {}

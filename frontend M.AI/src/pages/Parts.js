@@ -1,11 +1,11 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, apiError } from "@/lib/api";
 import { useI18n } from "@/context/I18nContext";
 import { useSettings } from "@/context/SettingsContext";
 import { useAuth } from "@/context/AuthContext";
 import { PageHeader, Btn, Modal, Field, Input, Select, Badge, DataTable } from "@/components/kit";
 import { toast } from "sonner";
-import { Search, Plus, Trash2, Pencil } from "lucide-react";
+import { Archive, Search, Plus, Trash2, Pencil } from "lucide-react";
 import { PurchaseBox } from "@/components/PurchaseBox";
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -13,31 +13,74 @@ const emptyPart = { purchase_date: "", name: "", quantity: 1, unit_cost: 0, sale
 const emptyTracked = (type) => ({ date: today(), part_type: type, name: "", supplier: "", purchase_price: "", payment_method: "bank", purchase_company: "MTC" });
 
 export default function Parts() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { money } = useSettings();
   const { can } = useAuth();
   const editable = can("parts.edit");
   const [tab, setTab] = useState("parts");
-  const [rows, setRows] = useState([]);
+  const [inventory, setInventory] = useState({ parts: [], tracked: [], sold: [] });
+  const loadRequest = useRef(0);
   const [q, setQ] = useState("");
   const [form, setForm] = useState(null);
 
-  const load = useCallback(() => {
-    if (tab === "parts") {
-      api.get(`/parts${q ? `?q=${encodeURIComponent(q)}` : ""}`).then((r) => setRows((r.data || []).filter((x) => !x.source_vehicle_id))).catch(() => setRows([]));
-    } else {
-      api.get(`/tracked-parts?type=${tab}`).then((r) => {
-        const s = (q || "").trim().toLowerCase();
-        setRows((r.data || []).filter((x) => x.source === "direct" && (!s || `${x.name || ""} ${x.supplier || ""} ${x.engine_code || ""} ${x.engine_number || ""}`.toLowerCase().includes(s))));
-      }).catch(() => setRows([]));
-    }
-  }, [tab, q]);
-  useEffect(() => { load(); }, [load]);
+  const load = useCallback(async () => {
+    const request = ++loadRequest.current;
+    const responses = await Promise.allSettled([
+      api.get("/parts"), api.get("/tracked-parts"), api.get("/parts/sold-history"),
+    ]);
+    if (request !== loadRequest.current) return;
+    const keys = ["parts", "tracked", "sold"];
+    setInventory((current) => Object.fromEntries(keys.map((key, index) => [
+      key, responses[index].status === "fulfilled" ? responses[index].value.data || [] : current[key],
+    ])));
+    const failure = responses.find((response) => response.status === "rejected");
+    if (failure) toast.error(apiError(failure.reason));
+  }, []);
+  useEffect(() => {
+    load();
+    window.addEventListener("focus", load);
+    return () => {
+      ++loadRequest.current;
+      window.removeEventListener("focus", load);
+    };
+  }, [load]);
+
+  const { stock, sold } = useMemo(() => {
+    const partsById = new Map(inventory.parts.map((part) => [part.id, part]));
+    return {
+      stock: [
+        ...inventory.parts.filter((part) => part.quantity > 0).map((part) => ({
+          ...part, kind: "parts", date: part.purchase_date, inventoryKey: `part-${part.id}`,
+        })),
+        ...inventory.tracked.filter((part) => part.status === "available").map((part) => ({
+          ...part, kind: part.part_type, quantity: 1, inventoryKey: `tracked-${part.id}`,
+        })),
+      ],
+      sold: inventory.sold.map((sale) => ({
+        ...partsById.get(sale.ref_id), ...sale, isSold: true, inventoryKey: sale.id,
+      })).sort((a, b) => String(b.date || "").localeCompare(String(a.date || ""))),
+    };
+  }, [inventory]);
+
+  const searching = Boolean(q.trim());
+  const partsLabel = lang === "ur" ? "اسپیئر پارٹس" : "Spare Parts";
+  const typeLabel = (kind) => kind === "parts" ? partsLabel : t(kind);
+  const terms = q.trim().toLowerCase().split(/\s+/);
+  const rows = searching ? [...stock, ...sold].filter((row) => {
+    const text = [
+      row.name, row.part_number, row.engine_code, row.engine_number, row.chassis_number,
+      row.source_chassis, row.supplier, row.category, row.location, row.purchase_company,
+      typeLabel(row.kind), t(row.isSold ? "sold" : "available"),
+    ].filter(Boolean).join(" ").toLowerCase();
+    return terms.every((term) => text.includes(term));
+  }) : tab === "sold" ? sold : stock.filter((row) => row.kind === tab
+    && (tab === "parts" ? !row.source_vehicle_id : row.source === "direct"));
 
   const openAdd = () => setForm(tab === "parts" ? { ...emptyPart, purchase_date: today(), purchase_company: "MTC" } : emptyTracked(tab));
   const openEdit = (r) => {
-    if (tab === "parts") setForm({ ...emptyPart, ...r, purchase_date: (r.purchase_date || r.created_at || "").slice(0, 10), payment_method: r.payment_method || "", purchase_company: r.purchase_company || "MTC" });
-    else setForm({ ...emptyTracked(tab), ...r, date: (r.date || r.purchase_date || r.created_at || "").slice(0, 10), payment_method: r.payment_method || "", purchase_company: r.purchase_company || "MTC" });
+    setTab(r.kind);
+    if (r.kind === "parts") setForm({ ...emptyPart, ...r, purchase_date: (r.purchase_date || r.created_at || "").slice(0, 10), payment_method: r.payment_method || "", purchase_company: r.purchase_company || "MTC" });
+    else setForm({ ...emptyTracked(r.kind), ...r, date: (r.date || r.purchase_date || r.created_at || "").slice(0, 10), payment_method: r.payment_method || "", purchase_company: r.purchase_company || "MTC" });
   };
 
   const save = async () => {
@@ -112,6 +155,24 @@ export default function Parts() {
     { label: "", render: companyBadge },
     { label: t("action"), action: true, render: (r) => editable && <Btn variant="ghost" onClick={() => openEdit(r)}><Pencil size={15} /></Btn> },
   ];
+  const resultsCols = [
+    { label: t("date"), render: (row) => (row.date || row.purchase_date || row.created_at || "").slice(0, 10) },
+    { label: t("name"), render: (row) => row.name || row.engine_code || "—" },
+    { label: t("category"), render: (row) => typeLabel(row.kind) },
+    { label: t("chassis"), render: (row) => row.chassis_number || row.source_chassis || "—" },
+    { label: t("quantity"), render: (row) => row.quantity },
+    { label: t("status"), render: (row) => <Badge tone={row.isSold ? "red" : "green"}>{t(row.isSold ? "sold" : "available")}</Badge> },
+  ];
+  if (searching && editable) resultsCols.push({
+    label: t("action"), action: true, render: (row) => {
+      if (row.isSold || (row.kind === "parts" ? row.source_vehicle_id : row.source !== "direct")) return null;
+      return <div className="flex gap-1">
+        <Btn variant="ghost" aria-label={t("edit")} onClick={() => openEdit(row)}><Pencil size={15} /></Btn>
+        {row.kind === "parts" && <Btn variant="ghost" aria-label={t("delete")} onClick={() => delPart(row.id)}><Trash2 size={16} className="text-red-400" /></Btn>}
+      </div>;
+    },
+  });
+  const searchLabel = lang === "ur" ? "اسٹاک اور فروخت شدہ پارٹس تلاش کریں" : "Search stock and sold parts";
 
   const CompanySelector = () => <div className="mb-3 flex items-center gap-2">
     <span className="text-xs text-muted-foreground">Company</span>
@@ -123,15 +184,19 @@ export default function Parts() {
   </div>;
 
   return <div>
-    <PageHeader title={t("parts_inventory")} actions={editable && <Btn onClick={openAdd}><Plus size={16} />{tab === "parts" ? t("add_part") : t("add_engine_halfcut")}</Btn>} />
+    <PageHeader title={t("parts_inventory")} actions={editable && tab !== "sold" && <Btn onClick={openAdd}><Plus size={16} />{tab === "parts" ? t("add_part") : t("add_engine_halfcut")}</Btn>} />
     <PurchaseBox kind="parts" />
     <div className="mb-4 flex flex-wrap gap-2">
-      {[["parts", t("parts_short")], ["engine", t("engine")], ["half_cut", t("half_cut")]].map(([k, label]) => <button key={k} onClick={() => { setTab(k); setQ(""); setForm(null); }} className={`rounded-sm border px-5 py-2 text-sm font-medium ${tab === k ? "gold-gradient border-transparent text-black" : "border-border text-gray-300 hover:text-white"}`}>{label}</button>)}
+      {[["parts", partsLabel], ["engine", t("engine")], ["half_cut", t("half_cut")]].map(([k, label]) => <button type="button" aria-pressed={tab === k} key={k} onClick={() => { setTab(k); setQ(""); setForm(null); }} className={`rounded-sm border px-5 py-2 text-sm font-medium ${tab === k ? "gold-gradient border-transparent text-black" : "border-border text-gray-300 hover:text-white"}`}>{label}</button>)}
+      <button type="button" aria-pressed={tab === "sold"} onClick={() => { setTab("sold"); setQ(""); setForm(null); }}
+        className={`inline-flex items-center gap-1.5 rounded-sm border px-3 py-2 text-sm font-medium ${tab === "sold" ? "gold-gradient border-transparent text-black" : "border-border text-gray-300 hover:text-white"}`}>
+        <Archive size={15} aria-hidden="true" />{t("sold")}
+      </button>
     </div>
     <div className="mb-4 flex max-w-md items-center gap-2 card-surface rounded-sm px-3 py-2">
-      <Search size={16} className="text-muted-foreground" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("search")} className="w-full bg-transparent text-sm text-white outline-none" />
+      <Search size={16} aria-hidden="true" className="shrink-0 text-muted-foreground" /><input type="search" value={q} onChange={(e) => setQ(e.target.value)} aria-label={searchLabel} placeholder={searchLabel} className="min-w-0 w-full bg-transparent text-sm text-white outline-none" />
     </div>
-    <DataTable columns={tab === "parts" ? partCols : trackedCols} rows={rows} rowKey={(r) => r.id} empty={t("no_data")} />
+    <DataTable columns={searching || tab === "sold" ? resultsCols : tab === "parts" ? partCols : trackedCols} rows={rows} rowKey={(r) => r.inventoryKey} empty={t("no_data")} />
 
     <Modal open={!!form} onClose={() => setForm(null)} title={tab === "parts" ? (form?.id ? t("edit") : t("add_part")) : (form?.id ? t("edit_engine_halfcut") : t("add_engine_halfcut"))} wide>
       {form && tab === "parts" && <div>
