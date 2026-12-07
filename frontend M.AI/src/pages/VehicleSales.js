@@ -5,18 +5,20 @@ import { useSettings } from "@/context/SettingsContext";
 import { useAuth } from "@/context/AuthContext";
 import { PageHeader, Btn, Modal, Field, Input, Select, Badge, DataTable } from "@/components/kit";
 import { toast } from "sonner";
-import { Plus, Download, Trash2 } from "lucide-react";
+import { Plus, Download, Search, Trash2 } from "lucide-react";
 
 const today = () => new Date().toISOString().slice(0, 10);
 
 export default function VehicleSales() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { money } = useSettings();
   const { can } = useAuth();
   const editable = can("finance.edit");
   const [rows, setRows] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [vehicles, setVehicles] = useState([]);
+  const [soldVehicles, setSoldVehicles] = useState([]);
+  const [salesSearch, setSalesSearch] = useState("");
   const [form, setForm] = useState(null);
   const [vehicleSearch, setVehicleSearch] = useState("");
 
@@ -28,12 +30,35 @@ export default function VehicleSales() {
         api.get("/vehicles?status=in_stock"),
         api.get("/vehicles?status=sold_complete"),
       ]);
-      setRows([...((ir.data || []).filter((i) => (i.items || []).some((x) => x.item_type === "vehicle"))), ...(sr.data || []).filter(v=>!v.invoice_id).map(v=>({id:"direct-"+v.id,direct:true,invoice_number:"Direct",sale_date:v.sale_date,customer_name:(cr.data||[]).find(c=>c.id===v.customer_id)?.name,items:[{item_type:"vehicle",description:v.vehicle_name||v.chassis_number}],total:v.sale_price,amount_paid:v.amount_received}))].sort((a,b)=>String(b.sale_date||b.created_at||"").localeCompare(String(a.sale_date||a.created_at||""))));
+      setRows([...((ir.data || []).filter((i) => (i.items || []).some((x) => x.item_type === "vehicle"))), ...(sr.data || []).filter(v=>!v.invoice_id).map(v=>({id:"direct-"+v.id,direct:true,invoice_number:"Direct",sale_date:v.sale_date,customer_name:(cr.data||[]).find(c=>c.id===v.customer_id)?.name,items:[{item_type:"vehicle",description:v.vehicle_name||v.chassis_number,ref_id:v.id}],total:v.sale_price,amount_paid:v.amount_received}))].sort((a,b)=>String(b.sale_date||b.created_at||"").localeCompare(String(a.sale_date||a.created_at||""))));
+      setSoldVehicles(sr.data || []);
       setCustomers(cr.data || []);
       setVehicles(vr.data || []);
     } catch (_) {}
   }, []);
   useEffect(() => { load(); }, [load]);
+
+  const filteredSales = useMemo(() => {
+    const terms = salesSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (!terms.length) return rows;
+    const vehiclesById = new Map(soldVehicles.map((vehicle) => [vehicle.id, vehicle]));
+    return rows.filter((sale) => {
+      const fields = [sale.invoice_number, sale.customer_name, sale.sale_date || sale.created_at?.slice(0, 10)];
+      for (const item of sale.items || []) {
+        fields.push(item.description, item.chassis_number, item.engine_number);
+        if (item.item_type === "vehicle") {
+          const vehicle = vehiclesById.get(item.ref_id);
+          fields.push(vehicle?.vehicle_name, vehicle?.chassis_number, vehicle?.make, vehicle?.model, vehicle?.engine_number);
+        }
+      }
+      const searchable = fields.filter(Boolean).join(" ").toLowerCase();
+      return terms.every((term) => searchable.includes(term));
+    });
+  }, [rows, salesSearch, soldVehicles]);
+
+  const salesTitle = lang === "ur" ? "گاڑیوں کی فروخت" : "Vehicle Sales";
+  const newSaleTitle = lang === "ur" ? "گاڑی کی نئی فروخت" : "New Vehicle Sale";
+  const searchLabel = lang === "ur" ? "گاڑی، چیسس، کسٹمر یا انوائس تلاش کریں" : "Search vehicle, chassis, customer or invoice";
 
   const vehicleName = useCallback((v) => v?.vehicle_name || `${v?.make || ""} ${v?.model || ""}`.trim() || "Vehicle", []);
   const vehicleLabel = useCallback((v) => {
@@ -119,13 +144,16 @@ export default function VehicleSales() {
 
   return (
     <div>
-      <PageHeader title={t("vehicle_sales")} actions={editable && <Btn onClick={openNew}><Plus size={16} />{t("new_vehicle_sale")}</Btn>} />
-      <div className="mb-4 rounded-sm border border-[var(--gold)]/20 bg-[var(--gold)]/5 p-3 text-xs text-muted-foreground">
-        {t("vehicle_sales_hint")}
+      <PageHeader title={salesTitle} actions={editable && <Btn onClick={openNew}><Plus size={16} />{newSaleTitle}</Btn>} />
+      <div className="mb-4 flex items-center gap-2 rounded-sm border border-border bg-[var(--surface-2)] px-3">
+        <Search size={16} aria-hidden="true" className="shrink-0 text-muted-foreground" />
+        <input type="search" value={salesSearch} onChange={(event) => setSalesSearch(event.target.value)}
+          aria-label={searchLabel} placeholder={searchLabel}
+          className="min-w-0 flex-1 bg-transparent py-3 text-sm text-white" />
       </div>
-      <DataTable columns={columns} rows={rows} rowKey={(r) => r.id} empty={t("no_data")} />
+      <DataTable columns={columns} rows={filteredSales} rowKey={(r) => r.id} empty={t("no_data")} />
 
-      <Modal open={!!form} onClose={() => setForm(null)} title={t("new_vehicle_sale")} testid="vehicle-sale-modal" wide>
+      <Modal open={!!form} onClose={() => setForm(null)} title={newSaleTitle} testid="vehicle-sale-modal" wide>
         {form && <div>
           <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
             <Field label={t("sale_date")}><Input type="date" value={form.sale_date} onChange={(e) => setForm({ ...form, sale_date: e.target.value })} /></Field>

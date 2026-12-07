@@ -353,7 +353,6 @@ export default function Customers() {
                       ))}
                       <div className="text-[11px] text-emerald-400 sm:hidden">{t("paid")}: {money(displayPaid("invoice", i.id, i.amount_paid))}</div>
                     </div>
-                    {canReceive && i.balance > 0 && <div className="mt-2 flex justify-end"><Btn variant="dark" data-testid={`receive-invoice-${i.id}`} onClick={() => openPayment(i)}>{t("receive_payment")}</Btn></div>}
                   </div>
                 ))}
                 {(detail.vehicle_sales || []).filter(v=>saleNotFoldered("vehicle_sale",v.id)&&matchesSalesSearch(v.vehicle_name,v.chassis_number,v.engine_number,v.sale_date)).map(v=><div key={v.id} className="rounded-sm border border-border p-2 text-sm"><div className="flex justify-between gap-2"><b>{v.vehicle_name || v.chassis_number}</b><span>{money(v.sale_price)}</span>{invoiceTick("vehicle_sale",v.id)}</div><div className="text-xs text-muted-foreground">{v.sale_date} · {v.chassis_number}</div><div className="flex justify-between"><span>{t("paid")}: {money(displayPaid("vehicle_sale",v.id,v.amount_received||0))}</span><Badge tone={displayBalance("vehicle_sale",v.id,v.sale_price,v.balance_due||0)>0?"red":"green"}>{money(displayBalance("vehicle_sale",v.id,v.sale_price,v.balance_due||0))}</Badge></div></div>)}
