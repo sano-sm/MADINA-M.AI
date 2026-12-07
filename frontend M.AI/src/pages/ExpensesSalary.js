@@ -5,13 +5,13 @@ import { useSettings } from "@/context/SettingsContext";
 import { useAuth } from "@/context/AuthContext";
 import { PageHeader, Btn, Modal, Field, Input, Select, Badge, DataTable } from "@/components/kit";
 import { toast } from "sonner";
-import { Calculator, Users, Plus, Trash2, Wallet, Ship } from "lucide-react";
+import { Calculator, ChevronDown, Users, Plus, Trash2, Wallet, Ship } from "lucide-react";
 
 const today = () => new Date().toISOString().slice(0, 10);
 const thisMonth = () => new Date().toISOString().slice(0, 7);
 
 export default function ExpensesSalary() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { money } = useSettings();
   const { can } = useAuth();
   const editable = can("finance.edit");
@@ -27,6 +27,7 @@ export default function ExpensesSalary() {
   const [employeeForm, setEmployeeForm] = useState(null);
   const [salaryForm, setSalaryForm] = useState(null);
   const [salaryMonth, setSalaryMonth] = useState(thisMonth());
+  const [openSalaryHistory, setOpenSalaryHistory] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -113,6 +114,34 @@ export default function ExpensesSalary() {
     return m;
   }, [salaries, salaryMonth]);
 
+  const salaryHistoryByEmployee = useMemo(() => {
+    const histories = new Map();
+    for (const salary of salaries) {
+      const id = salary.employee_id;
+      if (!histories.has(id)) histories.set(id, { payments: [], total: 0, months: new Set() });
+      const history = histories.get(id);
+      history.payments.push(salary);
+      const amount = Number(salary.amount) || 0;
+      history.total += amount;
+      if (amount > 0 && salary.month) history.months.add(salary.month);
+    }
+    return histories;
+  }, [salaries]);
+  const activeIds = new Set(employees.map((employee) => employee.id));
+  const salaryEmployees = [
+    ...employees,
+    ...[...salaryHistoryByEmployee].filter(([id]) => !activeIds.has(id)).map(([id, history]) => ({
+      id, name: history.payments[0].employee_name || "—", former: true,
+    })),
+  ];
+  const salaryHistoryLabel = lang === "ur" ? "تنخواہ کی ہسٹری" : "Salary History";
+  const salaryHistoryCols = [
+    { label: t("date"), render: (s) => (s.date || s.created_at || "").slice(0, 10) },
+    { label: t("month"), render: (s) => s.month },
+    { label: t("payment_method"), render: (s) => t(s.method || "cash") },
+    { label: t("amount"), align: "end", render: (s) => money(s.amount || 0) },
+  ];
+
   return <div>
     <PageHeader title={t("expenses")} />
     <div className="mb-5" style={{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:8,maxWidth:768}}>
@@ -149,40 +178,53 @@ export default function ExpensesSalary() {
         <Field label={t("month")}><Input type="month" value={salaryMonth} onChange={(e) => setSalaryMonth(e.target.value)} /></Field>
         {editable && <Btn variant="dark" onClick={() => setEmployeeForm({ name: "", position: "", monthly_salary: "" })}><Plus size={16} />{t("add_employee")}</Btn>}
       </div>
-      <div className="grid gap-3 md:grid-cols-2">
-        {employees.map((e) => {
+      <div className="grid items-start gap-3 md:grid-cols-2">
+        {salaryEmployees.map((e) => {
           const paid = paidByEmployee[e.id] || 0;
           const expected = +e.monthly_salary || 0;
           const balance = Math.max(0, expected - paid);
+          const expanded = openSalaryHistory === e.id;
+          const historyId = `salary-history-${e.id}`;
+          const history = salaryHistoryByEmployee.get(e.id);
           return <div key={e.id} className="card-surface rounded-sm p-4">
             <div className="flex items-start justify-between gap-3">
-              <div><div className="font-semibold text-white">{e.name}</div><div className="text-xs text-muted-foreground">{e.position || "—"}</div></div>
-              <Badge tone={balance <= 0 && expected > 0 ? "green" : "gold"}>{balance <= 0 && expected > 0 ? t("paid_status") : t("unpaid")}</Badge>
+              <div className="min-w-0">
+                <button type="button" className="inline-flex items-center gap-1.5 text-start font-semibold text-white hover:underline"
+                  aria-expanded={expanded} aria-controls={historyId} aria-label={`${e.name} · ${salaryHistoryLabel}`}
+                  onClick={() => setOpenSalaryHistory((current) => current === e.id ? null : e.id)}>
+                  <span className="break-words">{e.name}</span>
+                  <ChevronDown size={16} aria-hidden="true" className={`shrink-0 ${expanded ? "rotate-180" : ""}`} />
+                </button>
+                <div className="text-xs text-muted-foreground">{e.former ? (lang === "ur" ? "سابق ملازم" : "Former employee") : e.position || "—"}</div>
+              </div>
+              {!e.former && <Badge tone={balance <= 0 && expected > 0 ? "green" : "gold"}>{balance <= 0 && expected > 0 ? t("paid_status") : t("unpaid")}</Badge>}
             </div>
-            <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
+            {!e.former && <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
               <Info label={t("monthly_salary")} value={money(expected)} />
               <Info label={t("paid")} value={money(paid)} />
               <Info label={t("balance_due")} value={money(balance)} />
-            </div>
-            {editable && <div className="mt-3 flex gap-2">
+            </div>}
+            {editable && !e.former && <div className="mt-3 flex gap-2">
               <Btn onClick={() => setSalaryForm({ employee_id: e.id, employee_name: e.name, month: salaryMonth, date: today(), amount: balance || expected || "", method: "bank", note: "" })}><Wallet size={15} />{t("pay_salary")}</Btn>
               <Btn variant="ghost" onClick={async () => {
                 if (!window.confirm("Delete employee?")) return;
                 try { await api.delete(`/employees/${e.id}`); load(); } catch (err) { toast.error(apiError(err)); }
               }}><Trash2 size={15} className="text-red-400" /></Btn>
             </div>}
+            <section id={historyId} hidden={!expanded} className="mt-4 border-t border-border pt-3">
+              {expanded && <>
+                <h3 className="mb-2 font-head font-bold gold-text">{salaryHistoryLabel}</h3>
+                <div className="mb-3 grid grid-cols-2 gap-2 rounded-sm bg-[var(--surface-2)] p-3 text-sm">
+                  <Info label={lang === "ur" ? "کل ادا شدہ تنخواہ" : "Total Salary Paid"} value={money(history?.total || 0)} />
+                  <Info label={lang === "ur" ? "ادائیگی والے مہینے" : "Months With Payments"} value={history?.months.size || 0} />
+                </div>
+                <DataTable columns={salaryHistoryCols} rows={history?.payments || []} rowKey={(s) => s.id} empty={t("no_data")} />
+              </>}
+            </section>
           </div>;
         })}
       </div>
-      {!employees.length && <div className="py-8 text-center text-muted-foreground">{t("no_data")}</div>}
-      <h3 className="mb-2 mt-6 font-head font-bold gold-text">{t("salary_history")}</h3>
-      <DataTable columns={[
-        { label: t("date"), render: (s) => (s.date || s.created_at || "").slice(0, 10) },
-        { label: t("employee"), render: (s) => s.employee_name || "—" },
-        { label: t("month"), render: (s) => s.month },
-        { label: t("payment_method"), render: (s) => t(s.method || "cash") },
-        { label: t("amount"), align: "end", render: (s) => money(s.amount || 0) },
-      ]} rows={salaries} rowKey={(s) => s.id} empty={t("no_data")} />
+      {!salaryEmployees.length && <div className="py-8 text-center text-muted-foreground">{t("no_data")}</div>}
     </>}
 
     <Modal open={!!expenseForm} onClose={() => setExpenseForm(null)} title={t("add_expense")}>
