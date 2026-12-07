@@ -145,11 +145,11 @@ export default function VehicleSales() {
   return (
     <div>
       <PageHeader title={salesTitle} actions={editable && <Btn onClick={openNew}><Plus size={16} />{newSaleTitle}</Btn>} />
-      <div className="mb-4 flex items-center gap-2 rounded-sm border border-border bg-[var(--surface-2)] px-3">
+      <div className="mb-4 flex items-center gap-2 rounded-sm border border-border bg-[var(--surface-2)] px-3 focus-within:border-[var(--gold)]">
         <Search size={16} aria-hidden="true" className="shrink-0 text-muted-foreground" />
         <input type="search" value={salesSearch} onChange={(event) => setSalesSearch(event.target.value)}
           aria-label={searchLabel} placeholder={searchLabel}
-          className="min-w-0 flex-1 bg-transparent py-3 text-sm text-white" />
+          className="min-w-0 flex-1 bg-transparent py-3 text-sm text-white outline-none" />
       </div>
       <DataTable columns={columns} rows={filteredSales} rowKey={(r) => r.id} empty={t("no_data")} />
 
