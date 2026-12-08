@@ -1,3 +1,4 @@
+import MonthlyRecordBar, { currentRecordMonth, monthlyRecords } from "@/components/MonthlyRecordBar";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { api, apiError } from "@/lib/api";
 import { useI18n } from "@/context/I18nContext";
@@ -27,6 +28,7 @@ export default function ExpensesSalary() {
   const [employeeForm, setEmployeeForm] = useState(null);
   const [salaryForm, setSalaryForm] = useState(null);
   const [salaryMonth, setSalaryMonth] = useState(thisMonth());
+  const [expenseMonth, setExpenseMonth] = useState("");
   const [openSalaryHistory, setOpenSalaryHistory] = useState(null);
 
   const load = useCallback(async () => {
@@ -39,6 +41,10 @@ export default function ExpensesSalary() {
 
   const generalExpenses = useMemo(() => expenses.filter((e) => e.category !== "shipping"), [expenses]);
   const shippingExpenses = useMemo(() => expenses.filter((e) => e.category === "shipping"), [expenses]);
+  const currentExpenseMonth = currentRecordMonth();
+  const selectedExpenseMonth = expenseMonth || currentExpenseMonth;
+  const expenseHistory = monthlyRecords(generalExpenses, selectedExpenseMonth, selectedExpenseMonth === currentExpenseMonth);
+
 
   const saveExpense = async () => {
     if (!expenseForm.category || (+expenseForm.amount || 0) <= 0) { toast.error(t("required_fields")); return; }
@@ -160,8 +166,13 @@ export default function ExpensesSalary() {
     </div>
 
     {tab === "expenses" && <>
-      {editable && <div className="mb-3"><Btn onClick={() => setExpenseForm({ date: today(), category: "diesel", amount: "", method: "cash", description: "" })}><Plus size={16} />{t("add_expense")}</Btn></div>}
-      <DataTable columns={expenseCols} rows={generalExpenses} rowKey={(r) => r.id} empty={t("no_data")} />
+      <MonthlyRecordBar month={selectedExpenseMonth} onMonthChange={setExpenseMonth}
+        months={generalExpenses.map((row) => (row.date || row.created_at || "").slice(0, 7))}
+        total={money(expenseHistory.total)}
+        action={editable && <Btn className="!gap-1 !px-1.5 !text-xs sm:!px-3 sm:!text-sm" onClick={() => setExpenseForm({ date: today(), category: "diesel", amount: "", method: "cash", description: "" })}>
+          <Plus size={14} className="shrink-0" />{t("add_expense")}
+        </Btn>} />
+      <DataTable columns={expenseCols} rows={expenseHistory.rows} rowKey={(r) => r.id} empty={t("no_data")} />
     </>}
 
     {tab === "shipping" && <>

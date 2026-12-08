@@ -1,3 +1,4 @@
+import MonthlyRecordBar, { currentRecordMonth, monthlyRecords } from "@/components/MonthlyRecordBar";
 import React, { useEffect, useState, useCallback } from "react";
 import { api, apiError } from "@/lib/api";
 import { useI18n } from "@/context/I18nContext";
@@ -5,7 +6,7 @@ import { useSettings } from "@/context/SettingsContext";
 import { useAuth } from "@/context/AuthContext";
 import { PageHeader, Btn, Field, Input, Empty, Badge, DataTable, Select } from "@/components/kit";
 import { toast } from "sonner";
-import { Trash2, Pencil, X } from "lucide-react";
+import { Trash2, Pencil, Plus, X } from "lucide-react";
 
 export default function Allocations() {
   const { t } = useI18n();
@@ -80,7 +81,10 @@ function SmallSales() {
   const { can } = useAuth();
   const blank = () => ({ date: new Date().toISOString().slice(0, 10), item_name: "", sold_to: "", amount: "", method: "cash", note: "" });
   const [rows, setRows] = useState([]);
-  const [form, setForm] = useState(blank());
+  const [form, setForm] = useState(null);
+  const [month, setMonth] = useState("");
+  const selectedMonth = month || currentRecordMonth();
+  const history = monthlyRecords(rows, selectedMonth);
   const [editingId, setEditingId] = useState(null);
   const load = useCallback(() => { api.get("/small-sales").then((r) => setRows(r.data)).catch(() => {}); }, []);
   useEffect(() => { load(); }, [load]);
@@ -93,7 +97,7 @@ function SmallSales() {
       if (editingId) await api.put(`/small-sales/${editingId}`, payload);
       else await api.post("/small-sales", payload);
       toast.success(editingId ? "Small Sale updated" : "Small Sale saved");
-      setEditingId(null); setForm(blank()); load();
+      setEditingId(null); setForm(null); load();
     } catch (e) { toast.error(apiError(e)); }
   };
   const edit = (r) => {
@@ -101,7 +105,7 @@ function SmallSales() {
     setForm({ date: (r.date || "").slice(0, 10), item_name: r.item_name || "", sold_to: r.sold_to || "", amount: String(r.amount ?? ""), method: r.method || "cash", note: r.note || "" });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
-  const cancel = () => { setEditingId(null); setForm(blank()); };
+  const cancel = () => { setEditingId(null); setForm(null); };
   const del = async (id) => {
     if (!window.confirm("Delete this Small Sale? Cash/Bank and Summary will also be reversed.")) return;
     try { await api.delete(`/small-sales/${id}`); toast.success("Small Sale deleted"); if (editingId === id) cancel(); load(); }
@@ -118,7 +122,14 @@ function SmallSales() {
     { label: "Delete", action: true, render: (r) => can("records.reverse") && <Btn variant="ghost" onClick={() => del(r.id)}><Trash2 size={16} className="text-red-400" /></Btn> },
   ];
   return <div>
-    {can("finance.edit") && <div className="mb-4 flex flex-wrap items-end gap-3 card-surface rounded-sm p-4">
+    <MonthlyRecordBar month={selectedMonth} onMonthChange={setMonth}
+      months={rows.map((row) => (row.date || "").slice(0, 7))} total={money(history.total)}
+      action={can("finance.edit") && <Btn className="!gap-1 !px-1.5 !text-xs sm:!px-3 sm:!text-sm"
+        onClick={() => { if (form) cancel(); else setForm(blank()); }}>
+        {form ? <X size={14} className="shrink-0" /> : <Plus size={14} className="shrink-0" />}
+        {form ? "Close Form" : "Add Small Sale"}
+      </Btn>} />
+    {can("finance.edit") && form && <div className="mb-4 flex flex-wrap items-end gap-3 card-surface rounded-sm p-4">
       <div className="w-44"><Field label="Date"><Input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} /></Field></div>
       <div className="w-52"><Field label="Item Name"><Input value={form.item_name} onChange={(e) => setForm({ ...form, item_name: e.target.value })} placeholder="What was sold?" /></Field></div>
       <div className="w-52"><Field label="Sold To"><Input value={form.sold_to} onChange={(e) => setForm({ ...form, sold_to: e.target.value })} placeholder="Buyer / customer" /></Field></div>
@@ -126,9 +137,9 @@ function SmallSales() {
       <div className="w-36"><Field label="Payment"><Select value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value })}><option value="cash">Cash</option><option value="bank">Bank</option></Select></Field></div>
       <div className="min-w-52 flex-1"><Field label="Note"><Input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder="Optional" /></Field></div>
       <Btn onClick={save}>{editingId ? "Update" : "Save"}</Btn>
-      {editingId && <Btn variant="ghost" onClick={cancel}><X size={16} />Cancel</Btn>}
+      <Btn variant="ghost" onClick={cancel}><X size={16} />Cancel</Btn>
     </div>}
-    <DataTable columns={columns} rows={rows} rowKey={(r) => r.id} rowTestId={(r) => `small-sale-row-${r.id}`} empty="No Small Sales" />
+    <DataTable columns={columns} rows={history.rows} rowKey={(r) => r.id} rowTestId={(r) => `small-sale-row-${r.id}`} empty="No Small Sales" />
   </div>;
 }
 
