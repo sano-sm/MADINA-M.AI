@@ -340,7 +340,7 @@ function TeamWorkspace({ storageKey }) {
             })) setFormFor(null);
           }} />
       ) : (
-        <div className="mb-4 flex flex-wrap items-center gap-3">
+        <div className="mb-4 flex flex-wrap items-end gap-3 [&_button]:min-h-10 [&_input]:min-h-10">
           <form onSubmit={recordEvent} className="flex flex-wrap items-end gap-2 [&_label]:mb-0">
             <Field label={nextLabel}>
               <Input type="date" required min={member.dates.at(-1)} max={today} value={nextDate}
