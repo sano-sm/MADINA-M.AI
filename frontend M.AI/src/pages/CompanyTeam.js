@@ -20,6 +20,10 @@ const copy = {
     missing: "Team member not found.", order: "Enter the dates in order, up to today.",
     required: "Enter a name and role.", failed: "Could not save the record on this device.",
     unavailable: "Could not read the records on this device.", local: "Team records are saved in this browser.",
+    card: "Residence Card", expiry: "Expiry Date", cardPhoto: "Card photo",
+    editCard: "Add or edit card", removePhoto: "Remove photo",
+    photoError: "Choose a JPEG, PNG or WebP image up to 12 MB.",
+    cardLocal: "Saved in this browser. A separate card password has not been added.",
   },
   ur: {
     title: "کمپنی کی ٹیم", dashboard: "ڈیش بورڈ", add: "نیا رکن شامل کریں", back: "کمپنی کی ٹیم پر واپس",
@@ -33,6 +37,10 @@ const copy = {
     missing: "ٹیم کا رکن نہیں ملا۔", order: "آج تک کی تاریخیں درست ترتیب میں درج کریں۔",
     required: "نام اور عہدہ درج کریں۔", failed: "اس ڈیوائس پر ریکارڈ محفوظ نہیں ہو سکا۔",
     unavailable: "اس ڈیوائس پر ریکارڈ پڑھا نہیں جا سکا۔", local: "ٹیم کا ریکارڈ اسی براؤزر میں محفوظ ہوتا ہے۔",
+    card: "ریزیڈنس کارڈ", expiry: "میعاد ختم ہونے کی تاریخ", cardPhoto: "کارڈ کی تصویر",
+    editCard: "کارڈ شامل کریں یا بدلیں", removePhoto: "تصویر ہٹائیں",
+    photoError: "۱۲ ایم بی تک کی JPEG، PNG یا WebP تصویر منتخب کریں۔",
+    cardLocal: "اسی براؤزر میں محفوظ ہوتا ہے۔ کارڈ کا الگ پاس ورڈ ابھی شامل نہیں ہے۔",
   },
 };
 
@@ -104,6 +112,87 @@ function MemberForm({ member, labels, today, onSave, onCancel }) {
         <Btn type="button" variant="dark" onClick={onCancel}>{labels.cancel}</Btn>
       </div>
     </form>
+  );
+}
+
+async function compressCardPhoto(file) {
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 12 * 1024 * 1024) {
+    throw new Error("Unsupported image");
+  }
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const scale = Math.min(1, 1200 / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const photo = canvas.toDataURL("image/jpeg", 0.78);
+    if (photo.length > 450000) throw new Error("Image is too large");
+    return photo;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function ResidenceCard({ card, labels, format, onSave }) {
+  const [draft, setDraft] = useState(null);
+  const [processing, setProcessing] = useState(false);
+  const [error, setError] = useState("");
+  const photo = draft ? draft.photo : card?.photo;
+
+  async function choosePhoto(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setProcessing(true);
+    setError("");
+    try {
+      const image = await compressCardPhoto(file);
+      setDraft((current) => ({ ...current, photo: image }));
+    } catch {
+      setError(labels.photoError);
+    } finally {
+      setProcessing(false);
+    }
+  }
+
+  return (
+    <section className="card-surface mb-4 rounded-sm p-4 sm:ms-auto sm:max-w-sm">
+      <h2 className="mb-2 font-bold">{labels.card}</h2>
+      {photo && <img src={photo} alt={labels.cardPhoto} className="mb-2 max-h-44 w-full rounded-sm object-contain" />}
+      {draft ? (
+        <form onSubmit={(event) => {
+          event.preventDefault();
+          if (!processing && draft.expiry && onSave(draft)) setDraft(null);
+        }}>
+          <Field label={labels.expiry}><Input type="date" required value={draft.expiry}
+            onChange={(event) => setDraft({ ...draft, expiry: event.target.value })} /></Field>
+          <Field label={labels.cardPhoto}><Input type="file" accept="image/jpeg,image/png,image/webp"
+            disabled={processing} onChange={choosePhoto} /></Field>
+          {error && <p role="alert" className="mb-2 text-sm text-destructive">{error}</p>}
+          <div className="flex flex-wrap gap-2">
+            <Btn type="submit" disabled={processing}>{labels.save}</Btn>
+            <Btn type="button" variant="dark" disabled={processing} onClick={() => setDraft(null)}>{labels.cancel}</Btn>
+            {photo && <Btn type="button" variant="ghost" disabled={processing}
+              onClick={() => setDraft({ ...draft, photo: "" })}>{labels.removePhoto}</Btn>}
+          </div>
+        </form>
+      ) : (
+        <>
+          <p className="mb-2 text-sm">{labels.expiry} · {card?.expiry ? <time dateTime={card.expiry}>{format(card.expiry)}</time> : "—"}</p>
+          <Btn type="button" variant="dark" onClick={() => {
+            setError("");
+            setDraft({ expiry: card?.expiry || "", photo: card?.photo || "" });
+          }}>{labels.editCard}</Btn>
+        </>
+      )}
+      <p className="mt-2 text-xs text-muted-foreground">{labels.cardLocal}</p>
+    </section>
   );
 }
 
@@ -239,6 +328,8 @@ function TeamWorkspace({ storageKey }) {
     <div>
       <PageHeader title={member.name} actions={back} />
       <p className="mb-4 break-words text-muted-foreground">{member.role} · {member.dates.length % 2 ? labels.inJapan : labels.leave}</p>
+      <ResidenceCard key={memberId} card={member.residenceCard} labels={labels} format={format}
+        onSave={(residenceCard) => updateMember((record) => ({ ...record, residenceCard }))} />
       {formFor === memberId ? (
         <MemberForm key={memberId} member={member} labels={labels} today={today}
           onCancel={() => setFormFor(null)}
