@@ -9,7 +9,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useCompany } from "@/context/CompanyContext";
 import { PageHeader, Btn, Modal, Field, Input, Select, Badge, Empty } from "@/components/kit";
 import { toast } from "sonner";
-import { Plus, Printer, Trash2, FileText, Wallet, Layers, ClipboardList, Pencil, CalendarDays, Lock, Unlock, FolderOpen, FolderClosed, ChevronRight, ChevronsRight, Container, FileCheck2, Ship } from "lucide-react";
+import { Plus, Printer, Trash2, FileText, Wallet, Layers, ClipboardList, Pencil, CalendarDays, Lock, Unlock, FolderOpen, FolderClosed, ChevronRight, ChevronsRight, Container, FileCheck2, Ship, Check } from "lucide-react";
 
 const TABS = [
   { key: "invoices", label: "container_invoice", icon: FileText },
@@ -211,8 +211,17 @@ function InvoicesSection({ mode }) {
           {filtered.map((i) => (
             <button key={i.id} data-testid={`ci-card-${i.id}`} onClick={() => openInvoice(i.id)}
               className={`ct-saved-paper !h-auto !min-h-[140px] !w-[160px] !items-start !gap-1 !p-2 !text-start ${selId === i.id ? "ct-saved-paper--selected" : ""}`}>
-              <time className="w-full text-end text-[11px]" dateTime={i.loading_date || undefined}
-                aria-label={`${t("loading_date")}: ${i.loading_date || "—"}`}>{i.loading_date || "—"}</time>
+              <div className="flex w-full items-center gap-1">
+                {i.bl_surrender_date?.trim() && (
+                  <span role="img" aria-label={`${t("bl_surrender_date")}: ${i.bl_surrender_date}`}
+                    title={`${t("bl_surrender_date")}: ${i.bl_surrender_date}`}
+                    className="inline-flex shrink-0 items-center justify-center rounded-full bg-emerald-100 p-0.5 text-emerald-800">
+                    <Check size={13} strokeWidth={3} aria-hidden="true" />
+                  </span>
+                )}
+                <time className="ms-auto text-end text-[11px]" dateTime={i.loading_date || undefined}
+                  aria-label={`${t("loading_date")}: ${i.loading_date || "—"}`}>{i.loading_date || "—"}</time>
+              </div>
               <span className="w-full break-words text-sm font-bold">{i.invoice_number || "—"}</span>
               <span className="w-full break-words text-xs">{i.company_name || "—"}</span>
               <span className="w-full break-words text-xs">{i.final_destination || "—"}</span>
