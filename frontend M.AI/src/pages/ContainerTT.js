@@ -188,10 +188,11 @@ function InvoicesSection({ mode }) {
 
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
-    if (!s) return list;
     return list.filter((i) =>
-      [i.invoice_number, i.container_no, i.company_name, i.loading_date]
-        .filter(Boolean).some((v) => String(v).toLowerCase().includes(s)));
+      !s || [i.invoice_number, i.container_no, i.company_name, i.final_destination, i.loading_date]
+        .filter(Boolean).some((v) => String(v).toLowerCase().includes(s)))
+      .sort((a, b) => (a.loading_date || "9999-12-31").localeCompare(b.loading_date || "9999-12-31")
+        || (a.created_at || "").localeCompare(b.created_at || ""));
   }, [list, q]);
 
   return (
@@ -209,12 +210,13 @@ function InvoicesSection({ mode }) {
         <div className="ct-saved-grid">
           {filtered.map((i) => (
             <button key={i.id} data-testid={`ci-card-${i.id}`} onClick={() => openInvoice(i.id)}
-              className={`ct-saved-paper ${selId === i.id ? "ct-saved-paper--selected" : ""}`}>
-              <FileText className="ct-saved-paper-icon" aria-hidden="true" />
-              <span className="ct-saved-paper-label">INVOICE NO.</span>
-              <span className="ct-saved-paper-number">{i.invoice_number || "—"}</span>
-              <span className="ct-saved-paper-date">{i.loading_date || i.created_at?.slice(0, 10) || "—"}</span>
-              <span className="ct-saved-paper-footer">INVOICE</span>
+              className={`ct-saved-paper !h-auto !min-h-[140px] !w-[160px] !items-start !gap-1 !p-2 !text-start ${selId === i.id ? "ct-saved-paper--selected" : ""}`}>
+              <time className="w-full text-end text-[11px]" dateTime={i.loading_date || undefined}
+                aria-label={`${t("loading_date")}: ${i.loading_date || "—"}`}>{i.loading_date || "—"}</time>
+              <span className="w-full break-words text-sm font-bold">{i.invoice_number || "—"}</span>
+              <span className="w-full break-words text-xs">{i.company_name || "—"}</span>
+              <span className="w-full break-words text-xs">{i.final_destination || "—"}</span>
+              <span className="w-full break-words font-mono text-xs">{i.container_no || "—"}</span>
             </button>
           ))}
         </div>
