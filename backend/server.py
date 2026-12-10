@@ -914,6 +914,36 @@ async def update_settings(body: CompanySettings, user: dict = Depends(require("s
     return doc
 
 
+class CompanyLogoIn(BaseModel):
+    logo_url: str = Field(max_length=2_000_030)
+
+
+@api.patch("/settings/logo")
+async def update_company_logo(body: CompanyLogoIn, user: dict = Depends(require("settings.manage"))):
+    from PIL import Image
+
+    header, separator, encoded = body.logo_url.partition(",")
+    formats = {"data:image/png;base64": "PNG", "data:image/jpeg;base64": "JPEG",
+               "data:image/webp;base64": "WEBP", "data:image/gif;base64": "GIF"}
+    try:
+        if not separator or header not in formats:
+            raise ValueError("Unsupported logo format")
+        raw = base64.b64decode(encoded, validate=True)
+        if not raw or len(raw) > 1_500_000:
+            raise ValueError("Invalid logo size")
+        with Image.open(BytesIO(raw)) as image:
+            if image.format != formats[header]:
+                raise ValueError("Logo format mismatch")
+            image.verify()
+    except (ValueError, OSError, SyntaxError, Image.DecompressionBombError):
+        raise HTTPException(400, "Choose a valid PNG, JPEG, WebP or GIF logo up to 1.5 MB")
+    result = await sdb.settings.update_one({"id": settings_id()}, {"$set": {"logo_url": body.logo_url}})
+    if not result.matched_count:
+        raise HTTPException(404, "Company settings not found")
+    await audit(user, "update", "settings", "Company logo updated")
+    return {"logo_url": body.logo_url}
+
+
 def validate_ai_endpoint(url: str) -> str:
     parsed = urlparse((url or "").strip())
     if parsed.scheme != "https" or not parsed.hostname:

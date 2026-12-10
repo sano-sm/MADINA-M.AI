@@ -78,15 +78,44 @@ function AppearanceTheme() {
 
 function Company({ t, manage }) {
   const { settings, reload } = useSettings();
-  const [form, setForm] = useState(null);
-  useEffect(() => { if (settings) setForm(settings); }, [settings]);
-  if (!form) return null;
+  if (!settings) return null;
+  return <CompanyForm key={settings.id} t={t} manage={manage} settings={settings} reload={reload} />;
+}
+
+function CompanyForm({ t, manage, settings, reload }) {
+  const { lang } = useI18n();
+  const [form, setForm] = useState(settings);
+  const [saving, setSaving] = useState(false);
   const save = async () => {
+    setSaving(true);
     try {
       const { id, ...payload } = form;
       await api.put("/settings", { ...payload, tax_rate: +payload.tax_rate });
       toast.success(t("save")); reload();
     } catch (e) { toast.error(apiError(e)); }
+    finally { setSaving(false); }
+  };
+  const uploadLogo = (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || saving) return;
+    if (file.size > 1500000) { toast.error("Image too large (max 1.5 MB)"); return; }
+    setSaving(true);
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const { data } = await api.patch("/settings/logo", { logo_url: reader.result });
+        setForm((previous) => ({ ...previous, logo_url: data.logo_url }));
+        reload();
+        toast.success(lang === "ur" ? "لوگو محفوظ ہوگیا" : "Logo saved");
+      } catch (error) { toast.error(apiError(error)); }
+      finally { setSaving(false); }
+    };
+    reader.onerror = () => {
+      setSaving(false);
+      toast.error(lang === "ur" ? "تصویر پڑھی نہیں جا سکی" : "Could not read the image");
+    };
+    reader.readAsDataURL(file);
   };
   return (
     <div className="card-surface max-w-3xl rounded-sm p-5">
@@ -95,15 +124,8 @@ function Company({ t, manage }) {
         {manage && (
           <label className="cursor-pointer" data-testid="company-logo-upload-label">
             <span className="inline-flex items-center gap-2 rounded-sm border border-border px-3 py-2 text-sm text-white hover:border-[var(--gold)]">{t("upload_logo")}</span>
-            <input type="file" accept="image/*" className="hidden" data-testid="company-logo-upload"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (!file) return;
-                if (file.size > 1500000) { toast.error("Image too large (max 1.5MB)"); return; }
-                const reader = new FileReader();
-                reader.onload = () => setForm({ ...form, logo_url: reader.result });
-                reader.readAsDataURL(file);
-              }} />
+            <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" data-testid="company-logo-upload"
+              disabled={saving} onChange={uploadLogo} />
           </label>
         )}
       </div>
@@ -117,11 +139,12 @@ function Company({ t, manage }) {
         </div>
         {manage && <label className="cursor-pointer rounded-lg border border-[var(--gold)]/60 p-2 text-[var(--gold)]" title="Change owner photo">
           <span className="sr-only">Change owner photo</span><span aria-hidden="true">📷</span>
-          <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" data-testid="owner-photo-upload"
+          <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" data-testid="owner-photo-upload" disabled={saving}
             onChange={(e) => {
               const file = e.target.files?.[0];
               if (!file) return;
               if (file.size > 3 * 1024 * 1024) { toast.error("Photo too large (maximum 3 MB)"); e.target.value = ""; return; }
+              setSaving(true);
               const reader = new FileReader();
               reader.onload = async () => {
                 const photo = reader.result;
@@ -132,7 +155,9 @@ function Company({ t, manage }) {
                   reload();
                   toast.success("Owner photo updated");
                 } catch (err) { toast.error(apiError(err)); }
+                finally { setSaving(false); }
               };
+              reader.onerror = () => setSaving(false);
               reader.readAsDataURL(file);
               e.target.value = "";
             }} />
@@ -151,7 +176,7 @@ function Company({ t, manage }) {
         <TaxId value={form} onChange={setForm} disabled={!manage} /></div><div className="mt-4 border-t border-border pt-4"><h3 className="mb-3 font-semibold">Bank Details</h3><div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2"><Field label="Bank Name"><Input data-testid="company-bank-name" value={form.bank_name || ""} disabled={!manage} onChange={(e) => setForm({ ...form, bank_name: e.target.value })} /></Field><Field label="Branch Name"><Input data-testid="company-branch" value={form.branch || ""} disabled={!manage} onChange={(e) => setForm({ ...form, branch: e.target.value })} /></Field><Field label="Branch Code"><Input data-testid="company-branch-code" value={form.branch_code || ""} disabled={!manage} onChange={(e) => setForm({ ...form, branch_code: e.target.value })} /></Field><Field label="Account Number"><Input data-testid="company-account-number" value={form.account_number || ""} disabled={!manage} onChange={(e) => setForm({ ...form, account_number: e.target.value })} /></Field><Field label="Account Holder Name"><Input data-testid="company-account-name" value={form.account_name || ""} disabled={!manage} onChange={(e) => setForm({ ...form, account_name: e.target.value })} /></Field></div></div><div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
         <Field label={t("invoice_footer")}><Input data-testid="company-footer" value={form.invoice_footer || ""} disabled={!manage} onChange={(e) => setForm({ ...form, invoice_footer: e.target.value })} /></Field>
       </div>
-      {manage && <div className="mt-2 flex justify-end"><Btn data-testid="save-company" onClick={save}>{t("save")}</Btn></div>}
+      {manage && <div className="mt-2 flex justify-end"><Btn data-testid="save-company" disabled={saving} onClick={save}>{t("save")}</Btn></div>}
     </div>
   );
 }
