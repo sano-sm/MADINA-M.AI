@@ -411,28 +411,31 @@ function TeamWorkspace({ storageKey }) {
         </div>
       )}
       <section className="card-surface rounded-sm p-4">
-        <h2 className="mb-2 font-bold">{labels.history}</h2>
+        <div className="mb-1 flex items-start justify-between gap-2">
+          <h2 className="font-bold">{labels.history}</h2>
+          <button type="button" aria-label={payText.edit} title={payText.edit}
+            className="shrink-0 rounded border border-border px-2 text-sm gold-text"
+            onClick={() => setPayDialog("rate")}>＋</button>
+        </div>
         <ol className="divide-y divide-border">
           {member.dates.map((start, index) => {
             const end = member.dates[index + 1];
             return (
-              <li key={index} className="relative flex flex-wrap justify-between gap-x-4 gap-y-1 py-3">
-                {index === stayIndex && <details className="group mb-1 w-full text-end">
-                  <summary aria-label={payText.view} className="ms-auto w-fit list-none rounded border border-border px-2 text-sm gold-text [&::-webkit-details-marker]:hidden">＋</summary>
-                  <div className="mt-1 flex justify-end gap-2 text-xs">
-                    <b dir="ltr">{member.pay?.rates?.[index] ? formatPay(member.pay.rates[index], member.pay.currency) : "—"}</b>
-                    <button type="button" className="underline" onClick={() => setPayDialog("rate")}>{payText.edit}</button>
-                  </div>
-                </details>}
-                {index % 2 === 0 && <div className="grid w-full grid-cols-2 gap-2 text-xs">
-                  <span>{payText.earned} <b dir="ltr">{formatPay(totals.earned[index], member.pay?.currency || "JPY")}</b></span>
-                  <span>{payText.periodPaid} <b dir="ltr">{formatPay(totals.paid[index], member.pay?.currency || "JPY")}</b></span>
-                </div>}
+              <li key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start gap-2 py-2">
                 <div>
                   <p className="font-semibold">{index % 2 ? labels.vacation : labels.stay}</p>
-                  <p className="text-sm text-muted-foreground">{format(start)} — {end ? format(end) : labels.ongoing}</p>
+                  <p className="text-xs text-muted-foreground">{format(start)} — {end ? format(end) : labels.ongoing}</p>
                 </div>
-                <span className="font-semibold">{duration(start, end ?? today, lang)}</span>
+                <div className="text-end">
+                  {index % 2 === 0 && <>
+                    {member.pay?.rates?.[index] > 0 && <p className="text-[11px] text-muted-foreground">
+                      {payText.salary} <b dir="ltr" className="inline-block">{formatPay(member.pay.rates[index], member.pay.currency)}</b>
+                    </p>}
+                    <p className="text-xs">{payText.earned} <b dir="ltr" className="inline-block">{formatPay(totals.earned[index], member.pay?.currency || "JPY")}</b></p>
+                    <p className="text-xs">{payText.periodPaid} <b dir="ltr" className="inline-block">{formatPay(totals.paid[index], member.pay?.currency || "JPY")}</b></p>
+                  </>}
+                  <span className="text-sm font-semibold">{duration(start, end ?? today, lang)}</span>
+                </div>
               </li>
             );
           })}

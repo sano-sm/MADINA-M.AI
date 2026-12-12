@@ -33,7 +33,8 @@ export function calculateTeamPay(member, today, getDuration) {
     const period = departure >= 0 ? departure - 1 : member.dates.findLastIndex((date) => date <= payment.date);
     if (period >= 0) paid[period] += payment.amount;
   }
-  return { earned, paid, totalEarned: earned.reduce((a, b) => a + b, 0),
+  return { earned, paid, hasSalary: member.dates.some((_, index) => index % 2 === 0 && member.pay?.rates?.[index] > 0),
+    totalEarned: earned.reduce((a, b) => a + b, 0),
     totalPaid: (member.pay?.payments || []).reduce((sum, payment) => sum + payment.amount, 0) };
 }
 
@@ -60,7 +61,7 @@ export function SalaryFields({ value, onChange, text, fixedCurrency }) {
 export function PaySummary({ pay, totals, text, formatDate, onAdd }) {
   const [expanded, setExpanded] = useState(false);
   const currency = pay?.currency || "JPY";
-  const balance = totals.totalEarned - totals.totalPaid;
+  const balance = totals.hasSalary ? totals.totalEarned - totals.totalPaid : 0;
   const payments = [...(pay?.payments || [])].sort((a, b) => b.date.localeCompare(a.date));
   const metric = (label, value, color = "gold-text") => <>
     <span className="block text-[11px] text-muted-foreground">{label}</span>
