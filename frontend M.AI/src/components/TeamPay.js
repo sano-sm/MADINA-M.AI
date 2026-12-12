@@ -5,13 +5,15 @@ export const payLabels = {
   en: {
     title: "Pay summary", currency: "Currency", salary: "Monthly salary", hasSalary: "Has a monthly salary",
     earned: "Salary earned", paid: "Amount paid", periodPaid: "Taken this stay", due: "Balance due",
-    over: "Overpaid", add: "Record payment", edit: "Edit salary", view: "Show monthly salary",
+    over: "Overpaid", add: "Record payment", editPayment: "Edit payment", deletePayment: "Delete payment",
+    confirmDelete: "Delete this payment and recalculate the totals?", edit: "Edit salary", view: "Show monthly salary",
     date: "Date", amount: "Amount", method: "Method", cash: "Cash", bank: "Bank", note: "Note", none: "No payments yet.",
   },
   ur: {
     title: "تمام ادوار کا حساب", currency: "کرنسی", salary: "ماہانہ تنخواہ", hasSalary: "ماہانہ تنخواہ ہے",
     earned: "بنی تنخواہ", paid: "دی گئی رقم", periodPaid: "اس بار لی گئی رقم", due: "بقایا",
-    over: "زائد لی گئی رقم", add: "رقم درج کریں", edit: "تنخواہ بدلیں", view: "ماہانہ تنخواہ دکھائیں",
+    over: "زائد لی گئی رقم", add: "رقم درج کریں", editPayment: "ادائیگی بدلیں", deletePayment: "ادائیگی حذف کریں",
+    confirmDelete: "یہ ادائیگی حذف کر کے ٹوٹل دوبارہ نکالیں؟", edit: "تنخواہ بدلیں", view: "ماہانہ تنخواہ دکھائیں",
     date: "تاریخ", amount: "رقم", method: "طریقہ", cash: "نقد", bank: "بینک", note: "نوٹ", none: "ابھی کوئی ادائیگی نہیں۔",
   },
 };
@@ -58,7 +60,7 @@ export function SalaryFields({ value, onChange, text, fixedCurrency }) {
   </>;
 }
 
-export function PaySummary({ pay, totals, text, formatDate, onAdd }) {
+export function PaySummary({ pay, totals, text, formatDate, onAdd, onEdit, onDelete }) {
   const [expanded, setExpanded] = useState(false);
   const currency = pay?.currency || "JPY";
   const balance = totals.hasSalary ? totals.totalEarned - totals.totalPaid : 0;
@@ -85,6 +87,10 @@ export function PaySummary({ pay, totals, text, formatDate, onAdd }) {
               <span>{formatDate(payment.date)} · {text[payment.method]}</span><b dir="ltr">{formatPay(payment.amount, currency)}</b>
             </div>
             {payment.note && <p className="break-words text-muted-foreground">{payment.note}</p>}
+            <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+              <button type="button" className="underline underline-offset-2" onClick={() => onEdit(payment.id)}>{text.editPayment}</button>
+              <button type="button" className="text-red-400 underline underline-offset-2" onClick={() => onDelete(payment.id)}>{text.deletePayment}</button>
+            </div>
           </div>
         )) : <p className="py-1.5 text-muted-foreground">{text.none}</p>}
       </div>}
@@ -107,19 +113,19 @@ export function SalaryDialog({ pay, index, text, labels, onClose, onSave }) {
   </Modal>;
 }
 
-export function PaymentDialog({ currency, today, minDate, text, labels, onClose, onSave }) {
-  return <Modal open title={text.add} onClose={onClose}>
+export function PaymentDialog({ payment, currency, today, minDate, text, labels, onClose, onSave }) {
+  return <Modal open title={payment ? text.editPayment : text.add} onClose={onClose}>
     <form onSubmit={(event) => {
       event.preventDefault();
       const values = new FormData(event.currentTarget);
-      onSave({ id: crypto.randomUUID(), date: values.get("date"), amount: Math.round(Number(values.get("amount")) * 100),
+      onSave({ id: payment?.id ?? crypto.randomUUID(), date: values.get("date"), amount: Math.round(Number(values.get("amount")) * 100),
         method: values.get("method"), note: values.get("note").trim() });
     }}>
       <div className="grid gap-x-3 sm:grid-cols-2">
-        <Field label={text.date}><Input name="date" type="date" defaultValue={today} min={minDate} max={today} required /></Field>
-        <Field label={`${text.amount} (${currency})`}><Input name="amount" type="number" min="0.01" max="999999999" step="0.01" required /></Field>
-        <Field label={text.method}><Select name="method"><option value="cash">{text.cash}</option><option value="bank">{text.bank}</option></Select></Field>
-        <Field label={text.note}><Input name="note" maxLength={160} /></Field>
+        <Field label={text.date}><Input name="date" type="date" defaultValue={payment?.date ?? today} min={minDate} max={today} required /></Field>
+        <Field label={`${text.amount} (${currency})`}><Input name="amount" type="number" defaultValue={payment ? payment.amount / 100 : ""} min="0.01" max="999999999" step="0.01" required /></Field>
+        <Field label={text.method}><Select name="method" defaultValue={payment?.method ?? "cash"}><option value="cash">{text.cash}</option><option value="bank">{text.bank}</option></Select></Field>
+        <Field label={text.note}><Input name="note" defaultValue={payment?.note ?? ""} maxLength={160} /></Field>
       </div>
       <Btn type="submit">{labels.save}</Btn>
     </form>

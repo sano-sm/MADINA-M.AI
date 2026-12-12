@@ -203,8 +203,8 @@ export default function Launcher() {
       {catalogOpen && <VehicleCatalogSearch onClose={()=>setCatalogOpen(false)} />}
       {searchOpen && <SearchRecords close={() => setSearchOpen(false)} navigate={navigate} />}
       {/* Top utility bar */}
-      <div className="relative mb-2 flex items-center justify-between gap-2 pt-1 animate-fade-up">
-        <button data-testid="home-menu-btn" onClick={() => setMenuOpen((v) => !v)}
+      <div className="relative z-[45] mb-2 flex items-center justify-between gap-2 pt-1 animate-fade-up">
+        <button data-testid="home-menu-btn" aria-label={lang === "ur" ? "مینو" : "Menu"} aria-expanded={menuOpen} aria-controls={menuOpen ? "home-navigation-menu" : undefined} onClick={() => setMenuOpen((v) => !v)}
           className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-[var(--surface-2)] text-white hover:border-[var(--gold)]">
           <Menu size={20} />
         </button>
@@ -226,7 +226,7 @@ export default function Launcher() {
 
         
         {menuOpen && (
-          <div data-testid="home-menu" className="absolute start-0 top-12 z-50 grid w-64 grid-cols-2 gap-1 rounded-xl border border-white/10 bg-[var(--surface-2)] p-2 shadow-2xl">
+          <div id="home-navigation-menu" data-testid="home-menu" className="absolute start-0 top-12 z-50 grid w-64 grid-cols-2 gap-1 rounded-xl border border-white/10 bg-[var(--surface-2)] p-2 shadow-2xl">
             {apps.map((a) => (
               <button key={a.key} data-testid={`menu-${a.key}`} onClick={() => openApp(a)}
                 className="flex items-center gap-2 rounded-lg px-2 py-2 text-xs text-white hover:bg-white/10">

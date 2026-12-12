@@ -364,13 +364,22 @@ function TeamWorkspace({ storageKey }) {
   const nextLabel = dateLabel(member.dates.length, labels);
   const stayIndex = lastStay(member.dates);
   const totals = calculateTeamPay(member, today, durationParts);
+  const editingPayment = member.pay?.payments?.find(({ id }) => id === payDialog);
   return (
     <div>
       <PageHeader title={member.name} actions={back} />
       <p className="mb-4 break-words text-muted-foreground">{member.role} · {member.dates.length % 2 ? labels.inJapan : labels.leave}</p>
       <div className="mb-3 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 sm:gap-4">
         <PaySummary key={memberId} pay={member.pay} totals={totals} text={payText} formatDate={format}
-          onAdd={() => setPayDialog(member.pay?.currency ? "payment" : "setup")} />
+          onAdd={() => setPayDialog(member.pay?.currency ? "payment" : "setup")}
+          onEdit={setPayDialog}
+          onDelete={(paymentId) => {
+            if (window.confirm(payText.confirmDelete)) {
+              updateMember((record) => ({ ...record, pay: { ...record.pay,
+                payments: (record.pay?.payments || []).filter(({ id }) => id !== paymentId),
+              } }));
+            }
+          }} />
         <ResidenceCard key={memberId} card={member.residenceCard} labels={labels} format={format}
           onSave={(residenceCard) => updateMember((record) => ({ ...record, residenceCard }))} />
       </div>
@@ -381,12 +390,15 @@ function TeamWorkspace({ storageKey }) {
             return { ...record, pay: { currency, ...record.pay, rates: { ...record.pay?.rates, [stayIndex]: rate } } };
           })) setPayDialog(payDialog === "setup" ? "payment" : null);
         }} />}
-      {payDialog === "payment" && <PaymentDialog currency={member.pay?.currency} today={today} minDate={member.dates[0]} text={payText} labels={labels}
+      {(payDialog === "payment" || editingPayment) && <PaymentDialog key={payDialog} payment={editingPayment} currency={member.pay?.currency} today={today} minDate={member.dates[0]} text={payText} labels={labels}
         onClose={() => setPayDialog(null)} onSave={(payment) => {
           if (updateMember((record) => {
             if (payment.date < record.dates[0] || payment.date > today || payment.amount <= 0
                 || !record.pay?.currency || record.pay.currency !== member.pay?.currency) throw new Error(labels.order);
-            return { ...record, pay: { ...record.pay, payments: [...(record.pay.payments || []), payment] } };
+            const previous = record.pay.payments || [];
+            if (editingPayment && !previous.some(({ id }) => id === payment.id)) throw new Error(labels.order);
+            const payments = editingPayment ? previous.map((entry) => entry.id === payment.id ? payment : entry) : [...previous, payment];
+            return { ...record, pay: { ...record.pay, payments } };
           })) setPayDialog(null);
         }} />}
       {formFor === memberId ? (
