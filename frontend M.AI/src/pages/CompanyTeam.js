@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { UserRound } from "lucide-react";
 import { toast } from "sonner";
@@ -21,6 +21,7 @@ const copy = {
     required: "Enter a name and role.", failed: "Could not save the record on this device.",
     unavailable: "Could not read the records on this device.", local: "Team records are saved in this browser.",
     card: "Residence Card", expiry: "Expiry Date", cardPhoto: "Card photo",
+    viewCard: "Enlarge card photo", closeCard: "Close photo",
     editCard: "Add or edit card", removePhoto: "Remove photo",
     photoError: "Choose a JPEG, PNG or WebP image up to 12 MB.",
     cardLocal: "Saved in this browser. A separate card password has not been added.",
@@ -38,6 +39,7 @@ const copy = {
     required: "نام اور عہدہ درج کریں۔", failed: "اس ڈیوائس پر ریکارڈ محفوظ نہیں ہو سکا۔",
     unavailable: "اس ڈیوائس پر ریکارڈ پڑھا نہیں جا سکا۔", local: "ٹیم کا ریکارڈ اسی براؤزر میں محفوظ ہوتا ہے۔",
     card: "ریزیڈنس کارڈ", expiry: "میعاد ختم ہونے کی تاریخ", cardPhoto: "کارڈ کی تصویر",
+    viewCard: "کارڈ کی تصویر بڑی کریں", closeCard: "تصویر بند کریں",
     editCard: "کارڈ شامل کریں یا بدلیں", removePhoto: "تصویر ہٹائیں",
     photoError: "۱۲ ایم بی تک کی JPEG، PNG یا WebP تصویر منتخب کریں۔",
     cardLocal: "اسی براؤزر میں محفوظ ہوتا ہے۔ کارڈ کا الگ پاس ورڈ ابھی شامل نہیں ہے۔",
@@ -145,6 +147,7 @@ function ResidenceCard({ card, labels, format, onSave }) {
   const [processing, setProcessing] = useState(false);
   const [error, setError] = useState("");
   const photo = draft ? draft.photo : card?.photo;
+  const preview = useRef(null);
 
   async function choosePhoto(event) {
     const file = event.target.files?.[0];
@@ -162,9 +165,22 @@ function ResidenceCard({ card, labels, format, onSave }) {
   }
 
   return (
-    <section className="card-surface mb-4 rounded-sm p-4 sm:ms-auto sm:max-w-sm">
-      <h2 className="mb-2 font-bold">{labels.card}</h2>
-      {photo && <img src={photo} alt={labels.cardPhoto} className="mb-2 max-h-44 w-full rounded-sm object-contain" />}
+    <section className={`mb-3 ms-auto rounded-sm ${draft ? "card-surface w-full max-w-sm p-3" : "w-fit max-w-full text-end"}`}>
+      <h2 className="mb-1 text-xs font-semibold">{labels.card}</h2>
+      {photo && <>
+        <button type="button" onClick={() => preview.current?.showModal()} aria-label={labels.viewCard}
+          className="inline-flex h-14 w-24 items-center justify-center overflow-hidden rounded-sm border border-border">
+          <img src={photo} alt="" className="h-full w-full object-contain" />
+        </button>
+        <dialog ref={preview} aria-label={labels.cardPhoto}
+          onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close(); }}
+          className="m-auto max-h-[90dvh] w-fit max-w-[94vw] rounded-sm bg-[var(--surface-2)] p-2 text-foreground backdrop:bg-black/75">
+          <div className="flex flex-col items-end gap-2">
+            <Btn type="button" variant="dark" onClick={() => preview.current?.close()}>{labels.closeCard}</Btn>
+            <img src={photo} alt={labels.cardPhoto} className="max-h-[72dvh] max-w-full object-contain" />
+          </div>
+        </dialog>
+      </>}
       {draft ? (
         <form onSubmit={(event) => {
           event.preventDefault();
@@ -184,14 +200,18 @@ function ResidenceCard({ card, labels, format, onSave }) {
         </form>
       ) : (
         <>
-          <p className="mb-2 text-sm">{labels.expiry} · {card?.expiry ? <time dateTime={card.expiry}>{format(card.expiry)}</time> : "—"}</p>
-          <Btn type="button" variant="dark" onClick={() => {
+          <p className="mt-1">
+            <span className="inline-block rounded-sm border border-border px-1.5 py-0.5 text-xs">
+              {labels.expiry} · {card?.expiry ? <time dateTime={card.expiry}>{format(card.expiry)}</time> : "—"}
+            </span>
+          </p>
+          <button type="button" className="mt-1 text-xs underline underline-offset-2" onClick={() => {
             setError("");
             setDraft({ expiry: card?.expiry || "", photo: card?.photo || "" });
-          }}>{labels.editCard}</Btn>
+          }}>{labels.editCard}</button>
         </>
       )}
-      <p className="mt-2 text-xs text-muted-foreground">{labels.cardLocal}</p>
+      {draft && <p className="mt-2 text-xs text-muted-foreground">{labels.cardLocal}</p>}
     </section>
   );
 }
