@@ -14,7 +14,7 @@ import {
   UserCog, Settings as SettingsIcon, Package, Bell, Cog, Recycle,
   CalendarRange, User, Home, Clock, Plus, Search, Power, Contact,
   Landmark, Container, Menu, Languages, PiggyBank, TrendingUp,
-  PieChart, ClipboardList, AlertTriangle, Mic, Bot, Eye, EyeOff,
+  PieChart, ClipboardList, AlertTriangle, Mic, Bot, Eye, EyeOff, LayoutDashboard, FileBarChart, History,
 } from "lucide-react";
 
 const GOLD = "#D4AF37";
@@ -37,6 +37,14 @@ const APPS = [
   { key: "alerts", route: "/alerts", icon: Bell, perm: "dashboard.view", color: GOLD, badge: true },
   { key: "settings", route: "/settings?tab=company_profile", icon: SettingsIcon, perm: "settings.view", color: GOLD },
   { key: "container_tt", route: "/container", icon: Container, perm: "finance.view", color: GOLD },
+];
+
+const HOME_MENU = [
+  { key: "home", route: "/", icon: Home },
+  { key: "dashboard", route: "/dashboard", icon: LayoutDashboard, perm: "dashboard.view" },
+  { key: "reports", route: "/reports", icon: FileBarChart, perm: "reports.view" },
+  { key: "audit", route: "/audit", icon: History, perm: "reports.view" },
+  { key: "settings", route: "/settings?tab=company_profile", icon: SettingsIcon, perm: "settings.view" },
 ];
 
 const APP_LABELS = {
@@ -226,14 +234,15 @@ export default function Launcher() {
 
         
         {menuOpen && (
-          <div id="home-navigation-menu" data-testid="home-menu" className="absolute start-0 top-12 z-50 grid w-64 grid-cols-2 gap-1 rounded-xl border border-white/10 bg-[var(--surface-2)] p-2 shadow-2xl">
-            {apps.map((a) => (
-              <button key={a.key} data-testid={`menu-${a.key}`} onClick={() => openApp(a)}
-                className="flex items-center gap-2 rounded-lg px-2 py-2 text-xs text-white hover:bg-white/10">
-                <a.icon size={16} style={{ color: a.color }} />{APP_LABELS[a.key]?.[lang === "ur" ? 1 : 0] || t(a.key)}
+          <nav id="home-navigation-menu" data-testid="home-menu" aria-label={lang === "ur" ? "مرکزی مینو" : "Main navigation"}
+            className="absolute start-0 top-12 z-50 grid w-48 gap-1 rounded-xl border border-white/10 bg-[var(--surface-2)] p-2 shadow-2xl">
+            {HOME_MENU.filter((item) => !item.perm || can(item.perm)).map((item) => (
+              <button type="button" key={item.key} data-testid={`menu-${item.key}`} onClick={() => openApp(item)}
+                className="flex min-h-10 items-center gap-2 rounded-lg px-2 py-2 text-start text-sm text-white hover:bg-white/10">
+                <item.icon size={16} aria-hidden="true" className="shrink-0 gold-text" />{t(item.key)}
               </button>
             ))}
-          </div>
+          </nav>
         )}
       </div>
 
