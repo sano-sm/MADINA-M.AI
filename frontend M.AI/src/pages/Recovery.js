@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api, apiError } from "@/lib/api";
 import { useI18n } from "@/context/I18nContext";
 import { useSettings } from "@/context/SettingsContext";
@@ -24,10 +24,13 @@ export default function Recovery() {
   const [saleHistory, setSaleHistory] = useState([]);
   const [editSale, setEditSale] = useState(null);
 
+  const latestLoad = useRef(0);
   const load = useCallback(async () => {
+    const request = ++latestLoad.current;
     try {
       if (source === "vehicle") {
         const { data } = await api.get(`/recovery/vehicles?type=${encodeURIComponent(type)}${q ? `&q=${encodeURIComponent(q)}` : ""}`);
+        if (request !== latestLoad.current) return;
         const rows = data || [];
         const activeRows = rows.filter((v) => {
           if ((type === "engine" || type === "half_cut") && v.engine_halfcut_sold) return false;
@@ -35,16 +38,18 @@ export default function Recovery() {
           return true;
         });
         setVehicles(activeRows); setStock([]);
-        if (type === "engine" || type === "half_cut") { const h=await api.get("/part-sales"); setSaleHistory((h.data||[]).filter(x=>x.category===type)); } else setSaleHistory([]);
+        if (type === "engine" || type === "half_cut") { const h=await api.get("/part-sales"); if (request === latestLoad.current) setSaleHistory((h.data||[]).filter(x=>x.category===type)); } else setSaleHistory([]);
       } else if (type === "parts") {
         const { data } = await api.get(`/parts${q ? `?q=${encodeURIComponent(q)}` : ""}`);
+        if (request !== latestLoad.current) return;
         setStock((data || []).filter((x) => !x.source_vehicle_id && (+x.quantity || 0) > 0)); setVehicles([]);
       } else {
         const { data } = await api.get(`/tracked-parts?type=${type}`);
+        if (request !== latestLoad.current) return;
         const s = q.trim().toLowerCase();
         setStock((data || []).filter((x) => x.source === "direct" && x.status === "available" && (!s || `${x.name || ""} ${x.supplier || ""} ${x.engine_code || ""} ${x.engine_number || ""}`.toLowerCase().includes(s)))); setVehicles([]);
       }
-    } catch (_) { setVehicles([]); setStock([]); }
+    } catch (_) { if (request === latestLoad.current) { setVehicles([]); setStock([]); } }
   }, [source, type, q]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { api.get("/customers").then((r) => setCustomers(r.data || [])).catch(() => {}); }, []);

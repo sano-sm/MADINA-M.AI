@@ -3694,13 +3694,14 @@ async def recovery_vehicles(type: Optional[str] = None, q: Optional[str] = None,
     # Engine and Half Cut are mutually exclusive: selling either removes the
     # vehicle from BOTH Engine and Half Cut active lists.
     query = {"status": "dismantled", "recovery_status": {"$ne": "completed"}}
-    if q:
+    term = (q or "").strip()
+    if term:
+        pattern = {"$regex": re.escape(term), "$options": "i"}
         query["$or"] = [
-            {"chassis_number": {"$regex": q, "$options": "i"}},
-            {"make": {"$regex": q, "$options": "i"}},
-            {"model": {"$regex": q, "$options": "i"}},
-            {"vehicle_name": {"$regex": q, "$options": "i"}},
-            {"engine_number": {"$regex": q, "$options": "i"}},
+            {field: pattern} for field in (
+                "chassis_number", "make", "model", "vehicle_name",
+                "engine_number", "engine_code", "engine_name",
+            )
         ]
     vs = await sdb.vehicles.find(query, {"_id": 0}).sort("dismantle_date", -1).to_list(2000)
     out = []
