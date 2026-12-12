@@ -5,10 +5,11 @@ import { useSearchParams } from "react-router-dom";
 import { api, apiError } from "@/lib/api";
 import { useI18n } from "@/context/I18nContext";
 import { useSettings } from "@/context/SettingsContext";
+import { useLogoVisibility } from "@/context/LogoVisibilityContext";
 import { useAuth } from "@/context/AuthContext";
 import { PageHeader, Btn, Modal, Field, Input, Select, Empty, Badge } from "@/components/kit";
 import { toast } from "sonner";
-import { Plus, Trash2, Building2, Users, Shield, Lock, Bot, Palette, Check, Languages } from "lucide-react";
+import { Plus, Trash2, Building2, Users, Shield, Lock, Bot, Palette, Check, Languages, Eye, EyeOff } from "lucide-react";
 
 const TABS = [{ k: "company_profile", icon: Building2 }, { k: "users_roles", icon: Users }, { k: "manage_roles", icon: Shield }, { k: "security", icon: Lock }, { k: "ai_controls", icon: Bot }, { k: "appearance", icon: Palette }, { k: "language_display", icon: Languages }];
 
@@ -18,15 +19,30 @@ export default function Settings() {
   const [params] = useSearchParams();
   const [tab, setTab] = useState(params.get("tab") || "company_profile");
   const manage = can("settings.manage");
+  const { owner, scopes, toggleScope } = useLogoVisibility();
   return (
     <div>
       <PageHeader title={t("settings")} />
       <div className="mb-5 flex flex-wrap gap-2">
         {TABS.map((x) => (
+          <React.Fragment key={x.k}>
           <button key={x.k} data-testid={`set-tab-${x.k}`} onClick={() => setTab(x.k)}
             className={`flex items-center gap-2 rounded-sm border px-4 py-2 text-sm font-medium transition-colors ${tab === x.k ? "gold-gradient border-transparent text-black" : "border-border text-gray-300 hover:text-white"}`}>
             <x.icon size={15} />{x.k === "language_display" ? (lang === "ur" ? "زبان کی ترتیب" : "Language Display") : t(x.k)}
-          </button>))}
+          </button>
+          {owner && x.k === "users_roles" && [
+            ["counts", lang === "ur" ? "گاڑیوں اور پارٹس کے کاؤنٹس" : "Vehicle and parts counts"],
+            ["pages", lang === "ur" ? "Summary، Container & TT، Stock اور Purchases" : "Summary, Container & TT, Stock, Purchases"],
+          ].map(([scope, label]) => (
+            <button key={scope} type="button" role="switch" aria-checked={scopes[scope]}
+              aria-label={label} title={label} data-testid={`logo-visibility-${scope}`}
+              onClick={() => { try { toggleScope(scope); } catch (error) { toast.error(apiError(error)); } }}
+              className={`flex items-center gap-1.5 rounded-sm border px-2.5 py-2 text-xs ${scopes[scope] ? "border-emerald-500/60 bg-emerald-500/10 text-emerald-300" : "border-border text-muted-foreground"}`}>
+              {scopes[scope] ? <Eye size={16} aria-hidden="true" /> : <EyeOff size={16} aria-hidden="true" />}
+              {scope === "counts" ? (lang === "ur" ? "کاؤنٹس" : "Counts") : (lang === "ur" ? "۴ صفحات" : "4 Pages")}
+            </button>
+          ))}
+          </React.Fragment>))}
       </div>
       {tab === "appearance" && <AppearanceTheme />}
       {tab === "language_display" && <LanguageDisplay />}

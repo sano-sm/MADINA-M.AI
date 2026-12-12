@@ -4,6 +4,7 @@ import { SearchRecords } from "@/components/TradingDocuments";
 import React, { useEffect, useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "@/lib/api";
+import { useLogoVisibility } from "@/context/LogoVisibilityContext";
 import { useAuth } from "@/context/AuthContext";
 import { useI18n } from "@/context/I18nContext";
 import { useSettings } from "@/context/SettingsContext";
@@ -123,7 +124,8 @@ export default function Launcher() {
   const { t, tOther, lang, setLang, showUrduInEnglish, showEnglishInUrdu } = useI18n();
   const { settings, money } = useSettings();
   const [stats, setStats] = useState(null);
-  const [showTopStats, setShowTopStats] = useState(false);
+  const { showCounts, hidePages, revealed, canToggle, toggleEye } = useLogoVisibility();
+  const eyeLabel = lang === "ur" ? (revealed ? "معلومات چھپائیں" : "معلومات دکھائیں") : (revealed ? "Hide information" : "Show information");
   const [biz, setBiz] = useState(null);
   const [alerts, setAlerts] = useState(null);
   const [addOpen, setAddOpen] = useState(false);
@@ -132,15 +134,16 @@ export default function Launcher() {
   const [blOpen,setBlOpen]=useState(false);
   const [blChecking,setBlChecking]=useState(false);
   useEffect(()=>{
-    if(!can("finance.view")) return;
+    if(hidePages || !can("finance.view")) return;
     let active=true;
     const refresh=()=>api.get("/container-account/surrender-warnings").then(r=>{if(active)setBlWarnings(r.data.rows||[]);}).catch(()=>{});
     refresh();
     const timer=setInterval(refresh,60000);
     window.addEventListener("focus",refresh);
     return ()=>{active=false;clearInterval(timer);window.removeEventListener("focus",refresh);};
-  },[can]);
+  },[can,hidePages]);
   const openContainer=async()=>{
+    if (hidePages) { navigate("/container"); return; }
     if(blChecking)return;
     setBlChecking(true);
     let rows=blWarnings;
@@ -188,7 +191,7 @@ export default function Launcher() {
   const bottom = [
     { key: "home", icon: Home, onClick: () => navigate("/"), active: true },
     { key: "activity", icon: Clock, onClick: () => navigate("/audit") },
-    { key: "container_tt", icon: Container, onClick: openContainer, count: blWarnings.length },
+    { key: "container_tt", icon: Container, onClick: openContainer, count: hidePages ? 0 : blWarnings.length },
     { key: "logout", icon: Power, onClick: () => { logout(); navigate("/login"); } },
   ];
 
@@ -267,13 +270,13 @@ export default function Launcher() {
           {prefs.master && prefs.voice && <button type="button" title="MAI - Madina Assistant" aria-label="MAI - Madina Assistant" onClick={() => window.dispatchEvent(new CustomEvent("madina:toggle-voice", {detail:{kind:"voice"}}))} className={`rounded-full border p-1 text-gray-300 ${voiceKind==="voice"?"border-emerald-400 text-emerald-300 animate-pulse":"border-white/20"}`}><Mic size={15}/><span className="block text-[8px] font-bold leading-none">MAI</span></button>}
           <div className="relative shrink-0">
             <img src={settings?.logo_url || "/logo.png"} alt="MTC" className="h-11 w-11 rounded-xl object-cover ring-1 ring-[var(--gold)]/40 sm:h-12 sm:w-12" />
-            {can("dashboard.view") && <button type="button" data-testid="home-stats-toggle" aria-label={showTopStats ? "Hide company counts" : "Show company counts"} aria-expanded={showTopStats} title={showTopStats ? "Hide company counts" : "Show company counts"} onClick={() => setShowTopStats(v => !v)} className="absolute inset-0 flex items-end justify-end rounded-xl p-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--gold)]"><span className="rounded-full bg-black/60 p-0.5 text-[#d4af37]/80">{showTopStats ? <Eye size={13}/> : <EyeOff size={13}/>}</span></button>}
+            {can("dashboard.view") && canToggle && <button type="button" data-testid="home-stats-toggle" aria-label={eyeLabel} aria-pressed={revealed} title={eyeLabel} onClick={toggleEye} className="absolute inset-0 flex items-end justify-end rounded-xl p-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--gold)]"><span className="rounded-full bg-black/60 p-0.5 text-[#d4af37]/80">{revealed ? <Eye size={13}/> : <EyeOff size={13}/>}</span></button>}
           </div>
         </div>
       </div>
 
       {/* Top stats */}
-      {showTopStats && can("dashboard.view") && stats && (
+      {showCounts && can("dashboard.view") && stats && (
         <div className="mb-4 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-white/5 bg-white/5 sm:grid-cols-4 animate-fade-up">
           <TopStat icon={Car} color={GOLD} label="MTC Vehicles" sub="MTC گاڑیاں" value={stats.purchase_company_counts?.MTC?.vehicles || 0} />
           <TopStat icon={Disc3} color={SILVER} label="MTC Parts" sub="MTC پارٹس" value={stats.purchase_company_counts?.MTC?.parts || 0} />
@@ -378,7 +381,7 @@ export default function Launcher() {
         </>
       )}
 
-      {blOpen && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-label="BL Surrender Pending">
+      {blOpen && !hidePages && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-label="BL Surrender Pending">
         <section className="w-full max-w-md rounded-xl border border-red-500 bg-[var(--surface)] p-4 shadow-xl">
           <div className="flex items-center justify-between gap-2 mb-4"><h2 className="flex items-center gap-2 font-bold text-red-500"><AlertTriangle size={22}/> BL Surrender Pending ({blWarnings.length})</h2><button type="button" aria-label="Close and continue" onClick={continueContainer} className="p-2 text-xl">×</button></div>
           <div className="max-h-[55vh] overflow-y-auto space-y-2">{blWarnings.map(row=><div key={row.id} className="rounded-lg border border-red-500/40 p-3"><strong>{row.container_no}</strong><p className="text-sm">{row.company} · {row.destination}</p><p className="text-sm">Loading Date: {row.date}</p><p className="text-sm text-red-500">BL Surrender Pending · {row.days_overdue} day(s) overdue</p></div>)}</div>

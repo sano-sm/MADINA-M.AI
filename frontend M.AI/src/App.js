@@ -6,6 +6,7 @@ import { Toaster } from "sonner";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { I18nProvider } from "@/context/I18nContext";
 import { SettingsProvider } from "@/context/SettingsContext";
+import { LogoVisibilityProvider, useLogoVisibility } from "@/context/LogoVisibilityContext";
 import { CompanyProvider } from "@/context/CompanyContext";
 import Layout from "@/components/Layout";
 import VoiceCommand from "@/components/VoiceCommand";
@@ -37,12 +38,13 @@ import Settings from "@/pages/Settings";
 import ContainerTT from "@/pages/ContainerTT";
 import PinLock from "@/pages/PinLock";
 
-function Protected({ children, perm, bare }) {
+function Protected({ children, perm, bare, hideWithLogo }) {
+  const { hidePages } = useLogoVisibility();
   const { user, ready, can } = useAuth();
   if (!ready) return <div className="flex min-h-screen items-center justify-center text-muted-foreground">Loading...</div>;
   if (!user) return <Navigate to="/login" replace />;
   if (perm && !can(perm)) return <Navigate to="/" replace />;
-  return bare ? children : <Layout>{children}</Layout>;
+  return bare ? children : <Layout>{hideWithLogo && hidePages ? null : children}</Layout>;
 }
 
 function PersistentVoice() {
@@ -64,10 +66,12 @@ function Gate() {
   // key={reconnectKey} remounts the app subtree after a reconnect so every page
   // re-runs its mount fetch and existing records reload automatically.
   return (
-    <SettingsProvider key={reconnectKey}>
-      <AppRoutes />
-      <PersistentVoice />
-    </SettingsProvider>
+    <LogoVisibilityProvider key={user.id ?? user.email}>
+      <SettingsProvider key={reconnectKey}>
+        <AppRoutes />
+        <PersistentVoice />
+      </SettingsProvider>
+    </LogoVisibilityProvider>
   );
 }
 
@@ -102,15 +106,15 @@ function AppRoutes() {
       <Route path="/allocations" element={<Protected perm="finance.view"><Allocations /></Protected>} />
       <Route path="/empty/users" element={<Navigate to="/invoices" replace />} />
       <Route path="/invoices" element={<Protected perm="settings.manage"><Invoices /></Protected>} />
-      <Route path="/empty/summary" element={<Protected perm="reports.view"><SummaryDashboard /></Protected>} />
-      <Route path="/summary" element={<Protected perm="reports.view"><Summary /></Protected>} />
+      <Route path="/empty/summary" element={<Protected perm="reports.view" hideWithLogo><SummaryDashboard /></Protected>} />
+      <Route path="/summary" element={<Protected perm="reports.view" hideWithLogo><Summary /></Protected>} />
       <Route path="/brokers" element={<Protected perm="finance.view"><Brokers /></Protected>} />
       <Route path="/records" element={<Protected perm="reports.view"><Records /></Protected>} />
       <Route path="/loans" element={<Protected perm="reports.view"><Loans /></Protected>} />
-      <Route path="/stock" element={<Protected perm="reports.view"><Stock /></Protected>} />
-      <Route path="/purchases" element={<Protected perm="reports.view"><Purchases /></Protected>} />
+      <Route path="/stock" element={<Protected perm="reports.view" hideWithLogo><Stock /></Protected>} />
+      <Route path="/purchases" element={<Protected perm="reports.view" hideWithLogo><Purchases /></Protected>} />
       <Route path="/settings" element={<Protected perm="settings.view"><Settings /></Protected>} />
-      <Route path="/container" element={<Protected perm="finance.view"><ContainerTT /></Protected>} />
+      <Route path="/container" element={<Protected perm="finance.view" hideWithLogo><ContainerTT /></Protected>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
