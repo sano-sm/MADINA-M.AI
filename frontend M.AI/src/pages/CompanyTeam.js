@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { Btn, Empty, Field, Input, PageHeader } from "@/components/kit";
+import { calculateTeamPay, formatPay, lastStay, payLabels, PaySummary, PaymentDialog, SalaryDialog, SalaryFields } from "@/components/TeamPay";
 import { useAuth } from "@/context/AuthContext";
 import { useI18n } from "@/context/I18nContext";
 
@@ -55,7 +56,7 @@ function dateLabel(index, labels) {
   return index % 2 ? labels.departure : labels.returnDate;
 }
 
-function duration(start, end, lang) {
+function durationParts(start, end) {
   const [year, month, day] = start.split("-").map(Number);
   const [endYear, endMonth] = end.split("-").map(Number);
   const target = Date.parse(end);
@@ -66,6 +67,11 @@ function duration(start, end, lang) {
   let months = (endYear - year) * 12 + endMonth - month;
   if (anniversary(months) > target) months--;
   const days = (target - anniversary(months)) / 86400000;
+  return { months, days };
+}
+
+function duration(start, end, lang) {
+  const { months, days } = durationParts(start, end);
   const parts = [];
   if (months) parts.push(lang === "ur" ? `${months} ماہ` : `${months} ${months === 1 ? "month" : "months"}`);
   if (days || !months) parts.push(lang === "ur" ? `${days} دن` : `${days} ${days === 1 ? "day" : "days"}`);
@@ -81,7 +87,8 @@ function readTeam(key) {
   }
 }
 
-function MemberForm({ member, labels, today, onSave, onCancel }) {
+function MemberForm({ member, labels, today, onSave, onCancel, payText }) {
+  const [salary, setSalary] = useState({ currency: "JPY", enabled: false, amount: "" });
   const [name, setName] = useState(member?.name ?? "");
   const [role, setRole] = useState(member?.role ?? "");
   const [dates, setDates] = useState(member?.dates ?? [""]);
@@ -93,7 +100,11 @@ function MemberForm({ member, labels, today, onSave, onCancel }) {
     if (dates.some((date, index) => !date || date > today || date < (dates[index - 1] ?? date))) {
       return setError(labels.order);
     }
-    onSave({ name: name.trim(), role: role.trim(), dates });
+    const details = { name: name.trim(), role: role.trim(), dates };
+    if (!member) {
+      details.pay = { currency: salary.currency, rates: { 0: salary.enabled ? Math.round(Number(salary.amount) * 100) : 0 }, payments: [] };
+    }
+    onSave(details);
   }
 
   return (
@@ -108,6 +119,7 @@ function MemberForm({ member, labels, today, onSave, onCancel }) {
           </Field>
         ))}
       </div>
+      {!member && <SalaryFields value={salary} onChange={setSalary} text={payText} />}
       {error && <p className="mb-2 text-destructive" role="alert">{error}</p>}
       <div className="flex flex-wrap gap-2">
         <Btn type="submit">{labels.save}</Btn>
@@ -231,6 +243,8 @@ function TeamWorkspace({ storageKey }) {
   const [today, setToday] = useState(() => tokyoDate.format(new Date()));
   const [formFor, setFormFor] = useState(null);
   const [nextDate, setNextDate] = useState("");
+  const [payDialog, setPayDialog] = useState(null);
+  const payText = payLabels[lang] || payLabels.en;
   const member = members?.find(({ id }) => id === memberId);
   const dateFormat = new Intl.DateTimeFormat(lang === "ur" ? "ur-PK" : "en-GB", { dateStyle: "medium", timeZone: "UTC" });
   const format = (date) => dateFormat.format(new Date(date));
@@ -256,6 +270,7 @@ function TeamWorkspace({ storageKey }) {
   useEffect(() => {
     setFormFor(null);
     setNextDate("");
+    setPayDialog(null);
   }, [memberId]);
 
   function update(change) {
@@ -288,7 +303,10 @@ function TeamWorkspace({ storageKey }) {
       if (record.dates.length !== member.dates.length || record.dates.at(-1) > nextDate) {
         throw new Error(labels.order);
       }
-      return { ...record, dates: [...record.dates, nextDate] };
+      const dates = [...record.dates, nextDate];
+      if (!record.pay || record.dates.length % 2) return { ...record, dates };
+      const rates = { ...record.pay.rates, [record.dates.length]: record.pay.rates?.[lastStay(record.dates)] || 0 };
+      return { ...record, dates, pay: { ...record.pay, rates } };
     })) setNextDate("");
   }
 
@@ -316,7 +334,7 @@ function TeamWorkspace({ storageKey }) {
         <Btn type="button" onClick={() => setFormFor("new")}>+ {labels.add}</Btn>
       </div>} />
       <p className="mb-4 text-sm text-muted-foreground">{labels.local}</p>
-      {formFor === "new" && <MemberForm labels={labels} today={today} onSave={addMember} onCancel={() => setFormFor(null)} />}
+      {formFor === "new" && <MemberForm labels={labels} payText={payText} today={today} onSave={addMember} onCancel={() => setFormFor(null)} />}
       {members.length === 0 ? <Empty text={labels.empty} /> : (
         <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-4">
           {members.map((record) => {
@@ -344,12 +362,33 @@ function TeamWorkspace({ storageKey }) {
 
   if (!member) return <><PageHeader title={labels.title} actions={back} /><Empty text={labels.missing} /></>;
   const nextLabel = dateLabel(member.dates.length, labels);
+  const stayIndex = lastStay(member.dates);
+  const totals = calculateTeamPay(member, today, durationParts);
   return (
     <div>
       <PageHeader title={member.name} actions={back} />
       <p className="mb-4 break-words text-muted-foreground">{member.role} · {member.dates.length % 2 ? labels.inJapan : labels.leave}</p>
-      <ResidenceCard key={memberId} card={member.residenceCard} labels={labels} format={format}
-        onSave={(residenceCard) => updateMember((record) => ({ ...record, residenceCard }))} />
+      <div className="mb-3 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 sm:gap-4">
+        <PaySummary key={memberId} pay={member.pay} totals={totals} text={payText} formatDate={format}
+          onAdd={() => setPayDialog(member.pay?.currency ? "payment" : "setup")} />
+        <ResidenceCard key={memberId} card={member.residenceCard} labels={labels} format={format}
+          onSave={(residenceCard) => updateMember((record) => ({ ...record, residenceCard }))} />
+      </div>
+      {(payDialog === "rate" || payDialog === "setup") && <SalaryDialog pay={member.pay} index={stayIndex} text={payText} labels={labels}
+        onClose={() => setPayDialog(null)} onSave={(currency, rate) => {
+          if (updateMember((record) => {
+            if (lastStay(record.dates) !== stayIndex || (record.pay?.currency && record.pay.currency !== currency)) throw new Error(labels.order);
+            return { ...record, pay: { currency, ...record.pay, rates: { ...record.pay?.rates, [stayIndex]: rate } } };
+          })) setPayDialog(payDialog === "setup" ? "payment" : null);
+        }} />}
+      {payDialog === "payment" && <PaymentDialog currency={member.pay?.currency} today={today} minDate={member.dates[0]} text={payText} labels={labels}
+        onClose={() => setPayDialog(null)} onSave={(payment) => {
+          if (updateMember((record) => {
+            if (payment.date < record.dates[0] || payment.date > today || payment.amount <= 0
+                || !record.pay?.currency || record.pay.currency !== member.pay?.currency) throw new Error(labels.order);
+            return { ...record, pay: { ...record.pay, payments: [...(record.pay.payments || []), payment] } };
+          })) setPayDialog(null);
+        }} />}
       {formFor === memberId ? (
         <MemberForm key={memberId} member={member} labels={labels} today={today}
           onCancel={() => setFormFor(null)}
@@ -377,7 +416,18 @@ function TeamWorkspace({ storageKey }) {
           {member.dates.map((start, index) => {
             const end = member.dates[index + 1];
             return (
-              <li key={index} className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-3">
+              <li key={index} className="relative flex flex-wrap justify-between gap-x-4 gap-y-1 py-3">
+                {index === stayIndex && <details className="group mb-1 w-full text-end">
+                  <summary aria-label={payText.view} className="ms-auto w-fit list-none rounded border border-border px-2 text-sm gold-text [&::-webkit-details-marker]:hidden">＋</summary>
+                  <div className="mt-1 flex justify-end gap-2 text-xs">
+                    <b dir="ltr">{member.pay?.rates?.[index] ? formatPay(member.pay.rates[index], member.pay.currency) : "—"}</b>
+                    <button type="button" className="underline" onClick={() => setPayDialog("rate")}>{payText.edit}</button>
+                  </div>
+                </details>}
+                {index % 2 === 0 && <div className="grid w-full grid-cols-2 gap-2 text-xs">
+                  <span>{payText.earned} <b dir="ltr">{formatPay(totals.earned[index], member.pay?.currency || "JPY")}</b></span>
+                  <span>{payText.periodPaid} <b dir="ltr">{formatPay(totals.paid[index], member.pay?.currency || "JPY")}</b></span>
+                </div>}
                 <div>
                   <p className="font-semibold">{index % 2 ? labels.vacation : labels.stay}</p>
                   <p className="text-sm text-muted-foreground">{format(start)} — {end ? format(end) : labels.ongoing}</p>
