@@ -3172,21 +3172,38 @@ def _prev_day(d):
         return "2000-01-01"
 
 
-async def recovered_asof(v, asof):
-    vid = v["id"]
+async def recoveries_asof(vehicle_ids, asof):
+    if not vehicle_ids:
+        return {}
     hi = asof + "T23:59:59"
-    rec = 0.0
-    for t in await sdb.tracked_parts.find({"source_vehicle_id": vid, "status": "sold", "sale_date": {"$lte": hi}}, {"_id": 0, "sale_price": 1}).to_list(500):
-        rec += t.get("sale_price", 0)
-    for p in await sdb.part_sales.find({"source_vehicle_id": vid, "date": {"$lte": hi}}, {"_id": 0, "sale_price": 1}).to_list(500):
-        rec += p.get("sale_price", 0)
-    async for a in sdb.scrap_allocations.find({"vehicle_ids": vid, "date": {"$lte": hi}}, {"_id": 0, "per_vehicle": 1, "vehicle_amounts": 1}):
-        rec += (a.get("vehicle_amounts") or {}).get(vid, a.get("per_vehicle", 0))
-    async for a in sdb.shokubai_allocations.find({"vehicle_ids": vid, "sale_date": {"$lte": hi}}, {"_id": 0, "per_vehicle": 1, "vehicle_amounts": 1}):
-        rec += (a.get("vehicle_amounts") or {}).get(vid, a.get("per_vehicle", 0))
-    if v.get("status") in ("sold", "sold_complete") and (v.get("sale_date") or "") <= hi:
-        rec += v.get("sale_price", 0)
-    return rec
+    totals = dict.fromkeys(vehicle_ids, 0.0)
+    vehicle_filter = {"$in": list(totals)}
+    for collection, conditions in (
+        (sdb.tracked_parts, {"status": "sold", "sale_date": {"$lte": hi}}),
+        (sdb.part_sales, {"date": {"$lte": hi}}),
+    ):
+        counts = {}
+        async for row in collection.find(
+            {"source_vehicle_id": vehicle_filter, **conditions},
+            {"_id": 0, "source_vehicle_id": 1, "sale_price": 1},
+        ):
+            vid = row["source_vehicle_id"]
+            if counts.get(vid, 0) < 500:
+                totals[vid] += row.get("sale_price", 0)
+                counts[vid] = counts.get(vid, 0) + 1
+    for collection, date_field in (
+        (sdb.scrap_allocations, "date"),
+        (sdb.shokubai_allocations, "sale_date"),
+    ):
+        async for row in collection.find(
+            {"vehicle_ids": vehicle_filter, date_field: {"$lte": hi}},
+            {"_id": 0, "vehicle_ids": 1, "per_vehicle": 1, "vehicle_amounts": 1},
+        ):
+            amounts = row.get("vehicle_amounts") or {}
+            for vid in set(row.get("vehicle_ids") or []):
+                if vid in totals:
+                    totals[vid] += amounts.get(vid, row.get("per_vehicle", 0))
+    return totals
 
 
 async def stock_value_asof(asof, purchased_from=None, purchased_to=None):
@@ -3197,14 +3214,17 @@ async def stock_value_asof(asof, purchased_from=None, purchased_to=None):
     def in_purchase_period(date):
         day = str(date or "")[:10]
         return (not purchased_from or day >= purchased_from) and (not purchased_to or day <= purchased_to)
+    vs = [v for v in vs if in_purchase_period(v.get("purchase_date") or v.get("created_at"))]
+    recoveries = await recoveries_asof(
+        [v["id"] for v in vs if v.get("status") == "dismantled" and (v.get("dismantle_date") or "") <= hi],
+        asof,
+    )
     for v in vs:
-        if not in_purchase_period(v.get("purchase_date") or v.get("created_at")):
-            continue
         pp = v.get("purchase_price", 0)
         if v.get("status") in ("sold", "sold_complete") and (v.get("sale_date") or "") <= hi:
             continue  # sold, not in stock
         if v.get("status") == "dismantled" and (v.get("dismantle_date") or "") <= hi:
-            total += max(0, pp - await recovered_asof(v, asof))  # remaining unrecovered cost
+            total += max(0, pp - recoveries[v["id"]])  # remaining unrecovered cost
         else:
             total += pp  # still complete-in-stock as of asof
     for t in await sdb.tracked_parts.find({"source": "direct", "date": {"$lte": hi}}, {"_id": 0}).to_list(50000):
@@ -3238,9 +3258,8 @@ async def compute_stock_valuation():
     standalone = await sdb.tracked_parts.find({"source": "direct", "status": "available"}, {"_id": 0, "purchase_price": 1}).to_list(50000)
     standalone_value = sum(t.get("purchase_price", 0) for t in standalone)
     dismantled = await sdb.vehicles.find({"status": "dismantled"}, {"_id": 0, "id": 1, "purchase_price": 1, "status": 1}).to_list(50000)
-    dismantled_remaining = 0.0
-    for v in dismantled:
-        dismantled_remaining += max(0, v.get("purchase_price", 0) - await recovered_asof(v, asof))
+    recoveries = await recoveries_asof([v["id"] for v in dismantled], asof)
+    dismantled_remaining = sum(max(0, v.get("purchase_price", 0) - recoveries[v["id"]]) for v in dismantled)
     total = veh_value + parts_value + standalone_value + dismantled_remaining
     return {"vehicles_count": len(veh), "vehicles_value": round(veh_value, 2),
             "parts_count": sum(p.get("quantity", 0) for p in parts), "parts_value": round(parts_value, 2),
