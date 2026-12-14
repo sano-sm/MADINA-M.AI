@@ -3172,7 +3172,7 @@ def _prev_day(d):
         return "2000-01-01"
 
 
-async def recoveries_asof(vehicle_ids, asof):
+async def recoveries_asof(vehicle_ids, asof, *, average_scrap=False):
     if not vehicle_ids:
         return {}
     hi = asof + "T23:59:59"
@@ -3191,22 +3191,22 @@ async def recoveries_asof(vehicle_ids, asof):
             if counts.get(vid, 0) < 500:
                 totals[vid] += row.get("sale_price", 0)
                 counts[vid] = counts.get(vid, 0) + 1
-    for collection, date_field in (
-        (sdb.scrap_allocations, "date"),
-        (sdb.shokubai_allocations, "sale_date"),
+    for collection, date_field, use_average in (
+        (sdb.scrap_allocations, "date", average_scrap),
+        (sdb.shokubai_allocations, "sale_date", False),
     ):
         async for row in collection.find(
             {"vehicle_ids": vehicle_filter, date_field: {"$lte": hi}},
             {"_id": 0, "vehicle_ids": 1, "per_vehicle": 1, "vehicle_amounts": 1},
         ):
-            amounts = row.get("vehicle_amounts") or {}
+            amounts = {} if use_average else (row.get("vehicle_amounts") or {})
             for vid in set(row.get("vehicle_ids") or []):
                 if vid in totals:
                     totals[vid] += amounts.get(vid, row.get("per_vehicle", 0))
     return totals
 
 
-async def stock_value_asof(asof, purchased_from=None, purchased_to=None):
+async def stock_value_asof(asof, purchased_from=None, purchased_to=None, *, average_scrap=False):
     """Point-in-time inventory value at COST (unsold only)."""
     hi = asof + "T23:59:59"
     total = 0.0
@@ -3218,6 +3218,7 @@ async def stock_value_asof(asof, purchased_from=None, purchased_to=None):
     recoveries = await recoveries_asof(
         [v["id"] for v in vs if v.get("status") == "dismantled" and (v.get("dismantle_date") or "") <= hi],
         asof,
+        average_scrap=average_scrap,
     )
     for v in vs:
         pp = v.get("purchase_price", 0)
@@ -3968,7 +3969,7 @@ async def delete_small_sale(sid: str, user: dict = Depends(require("records.reve
     return {"ok": True}
 
 
-async def summarize(start, end):
+async def summarize(start, end, *, average_scrap=False):
     hi = end + "T23:59:59"
     def rng(f):
         return {f: {"$gte": start, "$lte": hi}}
@@ -4035,8 +4036,8 @@ async def summarize(start, end):
     parts_purchases = round(sum(p.get("unit_cost", 0) * p.get("purchased_quantity", p.get("quantity", 0)) for p in period_parts), 2)
     vehicle_purchases = round(sum(v.get("purchase_price", 0) for v in pv), 2)
     total_purchases = round(vehicle_purchases + standalone_purchases + parts_purchases, 2)
-    opening_stock = await stock_value_asof(_prev_day(start))
-    closing_stock = await stock_value_asof(end)
+    opening_stock = await stock_value_asof(_prev_day(start), average_scrap=average_scrap)
+    closing_stock = await stock_value_asof(end, average_scrap=average_scrap)
     cogs = round(opening_stock + total_purchases - closing_stock, 2)
     net_profit = round(total_sales - cogs - total_expenses, 2)
     dismantled_count = await sdb.vehicles.count_documents({"status": "dismantled", "dismantle_date": {"$gte": start, "$lte": hi}})
@@ -4148,7 +4149,8 @@ async def edit_opening_balance(year: int, body: OpeningBalanceIn, user: dict = D
 async def yearly(year: str, month: Optional[str] = None, user: dict = Depends(require("reports.view"))):
     if month and month != "all":
         return await summarize(f"{year}-{month}-01", f"{year}-{month}-31")
-    data = await summarize(f"{year}-01-01", f"{year}-12-31")
+    # Preserve the original full-year Summary valuation for scrap allocations.
+    data = await summarize(f"{year}-01-01", f"{year}-12-31", average_scrap=True)
     data["previous_year_remaining_stock"] = await stock_value_asof(now_iso()[:10], purchased_to=f"{int(year)-1}-12-31")
     prior = await sdb.fiscal_snapshots.find_one({"fiscal_year_start": int(year)-1}, {"_id": 0, "funds": 1})
     meta = await sdb.fiscal_years.find_one({"fiscal_year_start": int(year)}, {"_id": 0}) or {}
@@ -4192,7 +4194,7 @@ async def yearly_pdf(year: str, request: Request, month: Optional[str] = None):
         start, end = f"{year}-01-01", f"{year}-12-31"
         label = f"Yearly Report — {year}"
         fname = f"{current_company.get()}-yearly-{year}.pdf"
-    data = await summarize(start, end)
+    data = await summarize(start, end, average_scrap=month in (None, "", "all"))
     detail = await report_detail(start, end)
     settings = await sdb.settings.find_one({"id": settings_id()}, {"_id": 0}) or CompanySettings().model_dump()
     pdf = build_summary_pdf(label, data, detail, settings)
