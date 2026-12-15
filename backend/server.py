@@ -3969,7 +3969,7 @@ async def delete_small_sale(sid: str, user: dict = Depends(require("records.reve
     return {"ok": True}
 
 
-async def summarize(start, end, *, average_scrap=False):
+async def summarize(start, end, *, average_scrap=False, monthly_breakdown=False):
     hi = end + "T23:59:59"
     def rng(f):
         return {f: {"$gte": start, "$lte": hi}}
@@ -4042,7 +4042,46 @@ async def summarize(start, end, *, average_scrap=False):
     net_profit = round(total_sales - cogs - total_expenses, 2)
     dismantled_count = await sdb.vehicles.count_documents({"status": "dismantled", "dismantle_date": {"$gte": start, "$lte": hi}})
     movements = await sdb.fund_entries.find({"source_type": {"$nin": ["loan_entry", "transfer", "scrap_allocation", "shokubai_allocation"]}, "direction": "in", "date": {"$gte": start, "$lte": hi}}, {"_id": 0}).to_list(50000)
-    movements.extend(e for e in await allocation_bank_receipts() if start <= e["date"] <= hi)
+    allocation_receipts = [e for e in await allocation_bank_receipts() if start <= e["date"] <= hi]
+    breakdown = {}
+    if monthly_breakdown:
+        receipts = {
+            method: round(sum(float(e.get("amount") or 0) for e in movements
+                              if e.get("method") == method and e.get("category") != "transfer"), 2)
+            for method in ("cash", "bank")
+        }
+        receipts["scrap_shokubai"] = round(sum(e["amount"] for e in allocation_receipts), 2)
+        receipts["total"] = round(sum(receipts.values()), 2)
+        by_customer = {}
+
+        def add_sale(row, amount):
+            cid = row.get("customer_id") or ""
+            by_customer[cid] = by_customer.get(cid, 0) + amount
+
+        for row in complete:
+            add_sale(row, row.get("sale_price", 0))
+        for row in tracked:
+            if row["part_type"] in ("engine", "half_cut"):
+                add_sale(row, row["sale_price"])
+        for row in vpart_rows:
+            if row.get("category", "parts") in ("engine", "half_cut", "parts"):
+                add_sale(row, row.get("sale_price", 0))
+        for invoice in invoices:
+            for item in invoice.get("items", []):
+                if item.get("item_type") != "vehicle":
+                    add_sale(invoice, float(item.get("quantity", 1) or 0) * float(item.get("unit_price", 0) or 0))
+        customers = {c["id"]: c.get("name") for c in await sdb.customers.find(
+            {"id": {"$in": [cid for cid in by_customer if cid]}}, {"id": 1, "name": 1}
+        ).to_list(None)}
+        breakdown = {
+            "monthly_receipts": receipts,
+            "goods_sales_by_customer": [
+                {"customer_id": cid, "name": customers.get(cid), "total": round(amount, 2)}
+                for cid, amount in sorted(by_customer.items(), key=lambda pair: (-pair[1], pair[0]))
+                if amount
+            ],
+        }
+    movements.extend(allocation_receipts)
     # Count complete vehicles at the selected period boundaries.
     def complete_stock_query(cutoff):
         return {"$and": [
@@ -4063,7 +4102,7 @@ async def summarize(start, end, *, average_scrap=False):
         async for part in sdb.parts.find({"quantity": {"$gt": 0}}, {"_id": 0, "quantity": 1}):
             spare_parts_stock += part.get("quantity", 0)
         spare_parts_stock += await sdb.tracked_parts.count_documents({"part_type": "half_cut", "status": "available"})
-    return {"opening_vehicles": opening_vehicles, "vehicle_stock": vehicle_stock,
+    return {**breakdown, "opening_vehicles": opening_vehicles, "vehicle_stock": vehicle_stock,
             "pending_vehicles": pending_vehicles, "engine_stock": engine_stock, "spare_parts_stock": spare_parts_stock,
             "complete_cars_sold": len(complete), "dismantled_vehicles": dismantled_count,
             "cash_received": round(sum(float(e.get("amount") or 0) for e in movements if e.get("method") == "cash" and e.get("category") != "transfer"), 2),
@@ -4117,7 +4156,7 @@ async def report_detail(start, end):
 
 @api.get("/reports/monthly")
 async def monthly(month: str, user: dict = Depends(require("reports.view"))):
-    data = await summarize(month + "-01", month + "-31")
+    data = await summarize(month + "-01", month + "-31", monthly_breakdown=True)
     data["purchase_month_remaining_stock"] = await stock_value_asof(now_iso()[:10], month + "-01", month + "-31")
     return data
 
