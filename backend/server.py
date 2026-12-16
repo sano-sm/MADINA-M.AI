@@ -3252,20 +3252,32 @@ async def stock_value_asof(asof, purchased_from=None, purchased_to=None, *, aver
 
 async def compute_stock_valuation():
     asof = now_iso()[:10]
-    veh = await sdb.vehicles.find({"status": "in_stock"}, {"_id": 0, "purchase_price": 1}).to_list(50000)
+    veh = await sdb.vehicles.find({"status": "in_stock"}, {"_id": 0, "purchase_price": 1, "purchase_date": 1, "created_at": 1, "date": 1}).to_list(50000)
     veh_value = sum(v.get("purchase_price", 0) for v in veh)
-    parts = await sdb.parts.find({"source_vehicle_id": {"$in": [None, ""]}}, {"_id": 0, "unit_cost": 1, "quantity": 1}).to_list(50000)
+    parts = await sdb.parts.find({"source_vehicle_id": {"$in": [None, ""]}}, {"_id": 0, "unit_cost": 1, "quantity": 1, "purchase_date": 1, "created_at": 1}).to_list(50000)
     parts_value = sum(p.get("unit_cost", 0) * p.get("quantity", 0) for p in parts)
-    standalone = await sdb.tracked_parts.find({"source": "direct", "status": "available"}, {"_id": 0, "purchase_price": 1}).to_list(50000)
+    standalone = await sdb.tracked_parts.find({"source": "direct", "status": "available"}, {"_id": 0, "purchase_price": 1, "purchase_date": 1, "created_at": 1, "date": 1}).to_list(50000)
     standalone_value = sum(t.get("purchase_price", 0) for t in standalone)
-    dismantled = await sdb.vehicles.find({"status": "dismantled"}, {"_id": 0, "id": 1, "purchase_price": 1, "status": 1}).to_list(50000)
+    dismantled = await sdb.vehicles.find({"status": "dismantled"}, {"_id": 0, "id": 1, "purchase_price": 1, "purchase_date": 1, "created_at": 1, "date": 1, "status": 1}).to_list(50000)
     recoveries = await recoveries_asof([v["id"] for v in dismantled], asof)
     dismantled_remaining = sum(max(0, v.get("purchase_price", 0) - recoveries[v["id"]]) for v in dismantled)
+    by_month = {}
+
+    def add_stock(row, amount):
+        month = str(row.get("purchase_date") or row.get("date") or row.get("created_at") or "")[:7]
+        by_month[month] = by_month.get(month, 0) + amount
+
+    for row in veh + standalone:
+        add_stock(row, row.get("purchase_price", 0))
+    for row in parts:
+        add_stock(row, row.get("unit_cost", 0) * row.get("quantity", 0))
+    for row in dismantled:
+        add_stock(row, max(0, row.get("purchase_price", 0) - recoveries[row["id"]]))
     total = veh_value + parts_value + standalone_value + dismantled_remaining
     return {"vehicles_count": len(veh), "vehicles_value": round(veh_value, 2),
             "parts_count": sum(p.get("quantity", 0) for p in parts), "parts_value": round(parts_value, 2),
             "standalone_value": round(standalone_value, 2), "dismantled_remaining": round(dismantled_remaining, 2),
-            "total_value": round(total, 2)}
+            "total_value": round(total, 2), "stock_by_purchase_month": by_month}
 
 
 @api.get("/reports/pnl")
@@ -3969,7 +3981,7 @@ async def delete_small_sale(sid: str, user: dict = Depends(require("records.reve
     return {"ok": True}
 
 
-async def summarize(start, end, *, average_scrap=False, monthly_breakdown=False):
+async def summarize(start, end, *, average_scrap=False, monthly_breakdown=False, annual_breakdown=False):
     hi = end + "T23:59:59"
     def rng(f):
         return {f: {"$gte": start, "$lte": hi}}
@@ -4044,7 +4056,7 @@ async def summarize(start, end, *, average_scrap=False, monthly_breakdown=False)
     movements = await sdb.fund_entries.find({"source_type": {"$nin": ["loan_entry", "transfer", "scrap_allocation", "shokubai_allocation"]}, "direction": "in", "date": {"$gte": start, "$lte": hi}}, {"_id": 0}).to_list(50000)
     allocation_receipts = [e for e in await allocation_bank_receipts() if start <= e["date"] <= hi]
     breakdown = {}
-    if monthly_breakdown:
+    if monthly_breakdown or annual_breakdown:
         receipts = {
             method: round(sum(float(e.get("amount") or 0) for e in movements
                               if e.get("method") == method and e.get("category") != "transfer"), 2)
@@ -4052,6 +4064,16 @@ async def summarize(start, end, *, average_scrap=False, monthly_breakdown=False)
         }
         receipts["scrap_shokubai"] = round(sum(e["amount"] for e in allocation_receipts), 2)
         receipts["total"] = round(sum(receipts.values()), 2)
+        breakdown["monthly_receipts" if monthly_breakdown else "annual_receipts"] = receipts
+    if annual_breakdown:
+        invoice_due = sum(max(0, (row.get("total") or 0) - (row.get("amount_paid") or 0)) for row in invoices)
+        direct_due = sum(
+            max(0, (row.get("sale_price") or 0) - (row.get("amount_received") or 0))
+            for row in complete + tracked + vpart_rows
+            if row.get("customer_id") and not row.get("invoice_id")
+        )
+        breakdown["annual_customer_outstanding"] = round(invoice_due + direct_due, 2)
+    if monthly_breakdown:
         by_customer = {}
 
         def add_sale(row, amount):
@@ -4073,14 +4095,11 @@ async def summarize(start, end, *, average_scrap=False, monthly_breakdown=False)
         customers = {c["id"]: c.get("name") for c in await sdb.customers.find(
             {"id": {"$in": [cid for cid in by_customer if cid]}}, {"id": 1, "name": 1}
         ).to_list(None)}
-        breakdown = {
-            "monthly_receipts": receipts,
-            "goods_sales_by_customer": [
+        breakdown["goods_sales_by_customer"] = [
                 {"customer_id": cid, "name": customers.get(cid), "total": round(amount, 2)}
                 for cid, amount in sorted(by_customer.items(), key=lambda pair: (-pair[1], pair[0]))
                 if amount
-            ],
-        }
+            ]
     movements.extend(allocation_receipts)
     # Count complete vehicles at the selected period boundaries.
     def complete_stock_query(cutoff):
@@ -4189,9 +4208,10 @@ async def yearly(year: str, month: Optional[str] = None, user: dict = Depends(re
     if month and month != "all":
         return await summarize(f"{year}-{month}-01", f"{year}-{month}-31")
     # Preserve the original full-year Summary valuation for scrap allocations.
-    data = await summarize(f"{year}-01-01", f"{year}-12-31", average_scrap=True)
+    data = await summarize(f"{year}-01-01", f"{year}-12-31", average_scrap=True, annual_breakdown=True)
     data["previous_year_remaining_stock"] = await stock_value_asof(now_iso()[:10], purchased_to=f"{int(year)-1}-12-31")
-    prior = await sdb.fiscal_snapshots.find_one({"fiscal_year_start": int(year)-1}, {"_id": 0, "funds": 1})
+    prior = await sdb.fiscal_snapshots.find_one({"fiscal_year_start": int(year)-1}, {"_id": 0, "funds": 1, "closing_stock": 1})
+    data["prior_closed_stock"] = (prior or {}).get("closing_stock", {}).get("total_value")
     meta = await sdb.fiscal_years.find_one({"fiscal_year_start": int(year)}, {"_id": 0}) or {}
     data["opening_cash"] = meta.get("opening_cash", (prior or {}).get("funds", {}).get("cash"))
     data["opening_bank"] = meta.get("opening_bank", (prior or {}).get("funds", {}).get("bank"))
