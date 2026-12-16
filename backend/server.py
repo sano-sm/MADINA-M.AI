@@ -4066,13 +4066,44 @@ async def summarize(start, end, *, average_scrap=False, monthly_breakdown=False,
         receipts["total"] = round(sum(receipts.values()), 2)
         breakdown["monthly_receipts" if monthly_breakdown else "annual_receipts"] = receipts
     if annual_breakdown:
-        invoice_due = sum(max(0, (row.get("total") or 0) - (row.get("amount_paid") or 0)) for row in invoices)
-        direct_due = sum(
-            max(0, (row.get("sale_price") or 0) - (row.get("amount_received") or 0))
-            for row in complete + tracked + vpart_rows
-            if row.get("customer_id") and not row.get("invoice_id")
-        )
-        breakdown["annual_customer_outstanding"] = round(invoice_due + direct_due, 2)
+        # Reconcile the year’s sales with amounts applied to those same sales.
+        # Ledger receipts may also contain advances and unrelated inflows.
+        invoice_sales = {}
+        goods_received = 0.0
+
+        def applied_amount(amount, paid):
+            return min(max(0, amount or 0), max(0, paid or 0))
+
+        for invoice in invoices:
+            invoice_sales[invoice["id"]] = sum(
+                float(item.get("quantity", 1) or 0) * float(item.get("unit_price", 0) or 0)
+                for item in invoice.get("items", []) if item.get("item_type") != "vehicle"
+            )
+        for vehicle in complete:
+            amount = vehicle.get("sale_price", 0)
+            invoice_id = vehicle.get("invoice_id")
+            if invoice_id:
+                invoice_sales[invoice_id] = invoice_sales.get(invoice_id, 0) + amount
+            else:
+                goods_received += applied_amount(amount, vehicle.get("amount_received"))
+        for row in tracked:
+            if row["part_type"] in ("engine", "half_cut"):
+                goods_received += applied_amount(row["sale_price"], row.get("amount_received"))
+        for row in vpart_rows:
+            if row.get("category", "parts") in ("engine", "half_cut", "parts"):
+                goods_received += applied_amount(row.get("sale_price"), row.get("amount_received"))
+
+        invoice_payments = {invoice["id"]: invoice.get("amount_paid") for invoice in invoices}
+        linked_ids = invoice_sales.keys() - invoice_payments.keys()
+        if linked_ids:
+            async for invoice in sdb.invoices.find({"id": {"$in": list(linked_ids)}}, {"id": 1, "amount_paid": 1}):
+                invoice_payments[invoice["id"]] = invoice.get("amount_paid")
+        goods_received += sum(applied_amount(amount, invoice_payments.get(iid))
+                              for iid, amount in invoice_sales.items())
+        # These sales are recorded as receipts by their respective entry flows.
+        received_on_sales = round(goods_received + other_sales, 2)
+        breakdown["annual_sales_received"] = received_on_sales
+        breakdown["annual_customer_outstanding"] = round(total_sales - received_on_sales, 2)
     if monthly_breakdown:
         by_customer = {}
 
